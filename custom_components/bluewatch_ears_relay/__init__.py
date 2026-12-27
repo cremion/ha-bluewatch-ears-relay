@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_TOKEN, CONF_URL, Platform
+from homeassistant.const import CONF_TOKEN, CONF_URL, CONF_VERIFY_SSL, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -16,7 +16,9 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Check the connection, then start relaying."""
-    client = EarClient(async_get_clientsession(hass), entry.data[CONF_URL], entry.data[CONF_TOKEN])
+    # Entries made before 1.2.0 have no certificate setting: they always checked.
+    session = async_get_clientsession(hass, entry.data.get(CONF_VERIFY_SSL, True))
+    client = EarClient(session, entry.data[CONF_URL], entry.data[CONF_TOKEN])
     try:
         info = await client.hello()
     except EarAuthError as err:

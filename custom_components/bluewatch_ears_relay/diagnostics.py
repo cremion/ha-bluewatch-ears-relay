@@ -8,6 +8,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_URL
 from homeassistant.core import HomeAssistant
 
+from .const import CONF_MIN_RSSI, CONF_SKIP_DEVICES, CONF_SKIP_PROXIES
+
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
@@ -17,6 +19,12 @@ async def async_get_config_entry_diagnostics(
     return {
         "bluewatch": entry.data[CONF_URL],
         "listeners": relay.listeners,
+        # Counts only: the addresses are nobody else's business.
+        "not_sent": {
+            "proxies": len(entry.options.get(CONF_SKIP_PROXIES, ())),
+            "devices": len(entry.options.get(CONF_SKIP_DEVICES, ())),
+            "weaker_than": entry.options.get(CONF_MIN_RSSI),
+        },
         "observations_accepted": relay.accepted,
         "failures_in_a_row": relay.failures,
         "last_error": relay.last_error,

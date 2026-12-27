@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientConnectorCertificateError, ClientError, ClientSession, ClientTimeout
 from yarl import URL
 
 from .const import PROTOCOL_VERSION, SOFTWARE
@@ -25,19 +25,28 @@ class EarPausedError(EarError):
     """The ear is paused in BlueWatch."""
 
 
+class EarCertificateError(EarError):
+    """BlueWatch's HTTPS certificate is not trusted, for example self-signed."""
+
+
 class EarNotBlueWatchError(EarError):
     """Something answered, but it is not a BlueWatch with the ear API."""
 
 
 def normalize_url(value: str) -> str:
-    """Turn what was typed into scheme://host[:port]. Raises ValueError."""
+    """Turn what was typed into scheme://host[:port][/path]. Raises ValueError."""
     value = value.strip()
     if "://" not in value:
         value = "http://" + value
     url = URL(value)
     if url.scheme not in ("http", "https") or not url.host or url.user or url.password:
         raise ValueError("not a usable address")
-    return str(url.origin())
+    return str(url.origin()) + url.raw_path.rstrip("/")
+
+
+def without_path(url: str) -> str:
+    """The same address without its path."""
+    return str(URL(url).origin())
 
 
 class EarClient:
@@ -78,6 +87,8 @@ class EarClient:
                     data = await response.json(content_type=None)
                 except ValueError:
                     data = None
+        except ClientConnectorCertificateError as err:
+            raise EarCertificateError(f"certificate not trusted: {err}") from err
         except (ClientError, TimeoutError, OSError) as err:
             raise EarError(f"cannot reach BlueWatch: {err or type(err).__name__}") from err
         detail = data.get("error") if isinstance(data, dict) else None

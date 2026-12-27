@@ -11,3 +11,5 @@ dbus-fast==5.0.22
 habluetooth==7.1.2
 aiousbwatcher==1.1.2
 serialx==1.11.0
+# For the self-signed certificate test
+trustme==1.2.1

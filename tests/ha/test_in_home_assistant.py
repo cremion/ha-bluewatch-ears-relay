@@ -7,6 +7,8 @@ No Bluetooth hardware is needed: the list of scanners is empty.
 """
 
 import asyncio
+import ssl
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -74,6 +76,8 @@ async def bluewatch():
     app = web.Application()
     app.router.add_get("/api/ears/v1/hello", fake.hello)
     app.router.add_post("/api/ears/v1/heard", fake.heard)
+    app.router.add_get("/sub/api/ears/v1/hello", fake.hello)
+    app.router.add_post("/sub/api/ears/v1/heard", fake.heard)
     server = TestServer(app)
     await server.start_server()
     fake.url = str(server.make_url("/")).rstrip("/")
@@ -216,7 +220,7 @@ async def test_reconfigure_keeps_the_saved_token(hass, bluewatch):
     form = await entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(form["flow_id"], {"url": bluewatch.url})
     assert result["reason"] == "reconfigure_successful"
-    assert dict(entry.data) == {"url": bluewatch.url, "token": "bwear_a"}
+    assert dict(entry.data) == {"url": bluewatch.url, "token": "bwear_a", "verify_ssl": True}
     await until(lambda: bluewatch.delivered)
 
 
@@ -238,3 +242,100 @@ async def test_reauth_still_needs_a_token(hass, bluewatch):
         form["flow_id"], {"url": bluewatch.url, "token": " "}
     )
     assert result["errors"] == {"token": "invalid_auth"}
+
+
+@pytest.mark.parametrize(
+    ("typed", "used"),
+    [("/", ""), ("/sub/", "/sub"), ("/settings#ears", ""), ("/ears?hours=24", "")],
+)
+async def test_address_with_a_path(hass, bluewatch, typed, used):
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"url": bluewatch.url + typed, "token": "bwear_a"}
+    )
+    assert result["type"] == "create_entry"
+    assert result["data"]["url"] == bluewatch.url + used
+    await until(lambda: bluewatch.delivered)
+
+
+async def test_one_ear_by_two_addresses_is_refused(hass, bluewatch):
+    assert (await submit(hass, bluewatch, "bwear_a"))["type"] == "create_entry"
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"url": bluewatch.url + "/sub", "token": "bwear_a"}
+    )
+    assert result["reason"] == "already_configured"
+
+
+async def test_self_signed_certificate(hass, bluewatch, tmp_path):
+    trustme = pytest.importorskip("trustme")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    trustme.CA().issue_cert("127.0.0.1").configure_cert(context)
+    app = web.Application()
+    app.router.add_get("/api/ears/v1/hello", bluewatch.hello)
+    app.router.add_post("/api/ears/v1/heard", bluewatch.heard)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", 0, ssl_context=context).start()
+    url = "https://127.0.0.1:%d" % runner.addresses[0][1]
+    # The refused handshake below is an error for this server. That is expected.
+    handler = hass.loop.get_exception_handler()
+    hass.loop.set_exception_handler(lambda loop, context: None)
+    try:
+        form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await hass.config_entries.flow.async_configure(
+            form["flow_id"], {"url": url, "token": "bwear_a"}
+        )
+        assert result["errors"] == {"url": "certificate"}
+        await asyncio.sleep(0.1)
+        hass.loop.set_exception_handler(handler)
+        result = await hass.config_entries.flow.async_configure(
+            form["flow_id"], {"url": url, "token": "bwear_a", "verify_ssl": False}
+        )
+        assert result["type"] == "create_entry"
+        await until(lambda: bluewatch.delivered)
+        assert await hass.config_entries.async_unload(result["result"].entry_id)
+    finally:
+        await runner.cleanup()
+
+
+async def test_options(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    proxy = SimpleNamespace(
+        source="AA:00:00:00:00:01", name="proxy-kitchen", discovered_device_timestamps={},
+        discovered_devices_and_advertisement_data={},
+    )
+    with patch.object(relay.bluetooth, "async_current_scanners", return_value=[proxy]):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await until(lambda: entry.runtime_data.listeners == ["proxy-kitchen"])
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        choice = {"skip_proxies": [proxy.source], "skip_devices": ["not an address"], "min_rssi": -85}
+        result = await hass.config_entries.options.async_configure(form["flow_id"], choice)
+        assert result["errors"] == {"skip_devices": "invalid_address"}
+        choice["skip_devices"] = [" c0-de-00-00-00-01 ", "C0:DE:00:00:00:01"]
+        first = entry.runtime_data
+        result = await hass.config_entries.options.async_configure(form["flow_id"], choice)
+        assert result["type"] == "create_entry"
+        assert dict(entry.options) == {
+            "skip_proxies": [proxy.source], "skip_devices": ["C0:DE:00:00:00:01"], "min_rssi": -85,
+        }
+        await until(lambda: entry.state is ConfigEntryState.LOADED and entry.runtime_data is not first)
+        await until(lambda: entry.runtime_data.last_delivery)
+        assert entry.runtime_data.listeners == []
+    # The proxy is offline now: the choice can still be seen and undone.
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], {"skip_proxies": [proxy.source], "skip_devices": []}
+    )
+    assert dict(entry.options) == {"skip_proxies": [proxy.source], "skip_devices": []}
+
+
+async def test_diagnostics_hold_no_token_or_addresses(hass, bluewatch):
+    from custom_components.bluewatch_ears_relay import diagnostics
+
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    hass.config_entries.async_update_entry(entry, options={"skip_devices": ["C0:DE:00:00:00:01"]})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    found = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+    assert found["not_sent"] == {"proxies": 0, "devices": 1, "weaker_than": None}
+    assert "bwear_a" not in str(found) and "C0:DE" not in str(found)

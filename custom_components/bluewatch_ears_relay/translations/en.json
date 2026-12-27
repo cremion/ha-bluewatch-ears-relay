@@ -7,11 +7,13 @@
         "description": "Everything your Bluetooth proxies hear will be passed on to BlueWatch.",
         "data": {
           "url": "BlueWatch address",
-          "token": "Ear token"
+          "token": "Ear token",
+          "verify_ssl": "Check the HTTPS certificate"
         },
         "data_description": {
-          "url": "The address you open BlueWatch with, including the port. Example: http://myserver:8080",
-          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_"
+          "url": "The address you open BlueWatch with, including the port and any path. Example: http://myserver:8080",
+          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_",
+          "verify_ssl": "Only matters for https:// addresses. Turn off for a self-signed certificate, on a network you trust: without the check, another device could pose as BlueWatch and read the token"
         }
       },
       "reconfigure": {
@@ -19,11 +21,13 @@
         "description": "Change the address, the token, or both. If you leave the token empty, the saved token is sent to the address you enter, so make sure it is your own BlueWatch.",
         "data": {
           "url": "BlueWatch address",
-          "token": "New ear token (optional)"
+          "token": "New ear token (optional)",
+          "verify_ssl": "Check the HTTPS certificate"
         },
         "data_description": {
-          "url": "The address you open BlueWatch with, including the port. Example: http://myserver:8080",
-          "token": "Leave empty to keep the saved token"
+          "url": "The address you open BlueWatch with, including the port and any path. Example: http://myserver:8080",
+          "token": "Leave empty to keep the saved token",
+          "verify_ssl": "Only matters for https:// addresses. Turn off for a self-signed certificate, on a network you trust: without the check, another device could pose as BlueWatch and read the token"
         }
       },
       "reauth_confirm": {
@@ -31,11 +35,13 @@
         "description": "BlueWatch no longer accepts the ear token. Create a new one in BlueWatch under Config > Ears.",
         "data": {
           "url": "BlueWatch address",
-          "token": "Ear token"
+          "token": "Ear token",
+          "verify_ssl": "Check the HTTPS certificate"
         },
         "data_description": {
-          "url": "The address you open BlueWatch with, including the port. Example: http://myserver:8080",
-          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_"
+          "url": "The address you open BlueWatch with, including the port and any path. Example: http://myserver:8080",
+          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_",
+          "verify_ssl": "Only matters for https:// addresses. Turn off for a self-signed certificate, on a network you trust: without the check, another device could pose as BlueWatch and read the token"
         }
       }
     },
@@ -44,7 +50,8 @@
       "cannot_connect": "Home Assistant cannot reach BlueWatch at this address.",
       "not_bluewatch": "Something answered at this address, but it is not a BlueWatch that supports ears.",
       "invalid_auth": "BlueWatch does not know this token.",
-      "paused": "This ear is paused in BlueWatch. Resume it under Config > Ears and try again."
+      "paused": "This ear is paused in BlueWatch. Resume it under Config > Ears and try again.",
+      "certificate": "BlueWatch's HTTPS certificate is not trusted, for example because it is self-signed. If this is your own BlueWatch on a network you trust, turn off the certificate check."
     },
     "abort": {
       "already_configured": "This ear is already set up.",
@@ -79,6 +86,27 @@
           }
         }
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Choose what is sent",
+        "description": "Everything is sent unless you leave it out here. What you leave out never goes to BlueWatch. What was sent before stays there.",
+        "data": {
+          "skip_proxies": "Proxies to leave out",
+          "skip_devices": "Devices to leave out",
+          "min_rssi": "Weakest signal to send"
+        },
+        "data_description": {
+          "skip_proxies": "Nothing these proxies hear is sent",
+          "skip_devices": "Bluetooth addresses such as AA:BB:CC:DD:EE:FF. Phones and many other devices change theirs regularly, so this only works for devices with a fixed address",
+          "min_rssi": "Closer to zero is stronger: -60 is nearby, -90 is far away. Leave empty to send everything"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Enter each address as six pairs, such as AA:BB:CC:DD:EE:FF."
     }
   }
 }

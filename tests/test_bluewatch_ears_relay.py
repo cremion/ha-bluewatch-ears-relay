@@ -56,7 +56,10 @@ bt = module("homeassistant.components.bluetooth", async_current_scanners=lambda 
 module("homeassistant.components", bluetooth=bt).__path__ = []
 module("homeassistant.config_entries", ConfigEntry=Any_, SOURCE_REAUTH="reauth")
 module("homeassistant.core", HomeAssistant=Any_, callback=lambda f: f)
-module("aiohttp", ClientError=type("ClientError", (Exception,), {}), ClientSession=Any_, ClientTimeout=Any_)
+ClientError = type("ClientError", (Exception,), {})
+module("aiohttp", ClientError=ClientError,
+       ClientConnectorCertificateError=type("ClientConnectorCertificateError", (ClientError,), {}),
+       ClientSession=Any_, ClientTimeout=Any_)
 module("yarl", URL=Any_)
 module("relaypkg").__path__ = [str(COMP)]
 
@@ -193,14 +196,38 @@ stop()
 r._show(True)
 check("no updates after unsubscribing", len(shown) == 2 and r.status.problem is None)
 
+# ---- what is left out ----
+def heard_with(**options):
+    """(proxy, device) pairs that are sent with these options."""
+    client = Client()
+    r = relay.Relay(None, types.SimpleNamespace(options=options), client)
+    asyncio.run(r.send_once())
+    return {(i["by"], i["mac"]) for i in client.posts[0]}, r
+
+
+near = Scanner("AA:00:00:00:00:09", "proxy")
+far = Scanner("AA:00:00:00:00:0A", "proxy")
+OTHER = "C0:DE:00:00:00:09"
+near.hear(TAG, -50)
+near.hear(OTHER, -90)
+far.hear(TAG, -80)
+SCANNERS[:] = [near, far]
+N, F = "proxy 00:09", "proxy 00:0A"
+check("no options: everything is sent", heard_with()[0] == {(N, TAG), (N, OTHER), (F, TAG)})
+sent, r = heard_with(skip_proxies=[far.source])
+check("a proxy can be left out, and the others keep their names",
+      sent == {(N, TAG), (N, OTHER)} and r.listeners == [N], str(sent))
+check("a device can be left out", heard_with(skip_devices=[TAG])[0] == {(N, OTHER)})
+check("weak signals can be left out", heard_with(min_rssi=-80)[0] == {(N, TAG), (F, TAG)})
+
 # ---- setup screen texts ----
 flow = (COMP / "config_flow.py").read_text(encoding="utf-8")
 texts = json.loads((COMP / "translations/en.json").read_text(encoding="utf-8"))["config"]
 errors = set(re.findall(r'(?:CONF_URL|CONF_TOKEN|"base"): "(\w+)"', flow))
 check("every error has a text", bool(errors) and errors <= set(texts["error"]), str(errors - set(texts["error"])))
 steps = {"user", "reconfigure", "reauth_confirm"}
-check("every step has texts for both fields", set(texts["step"]) == steps
-      and all(set(s["data"]) == {"url", "token"} for s in texts["step"].values()))
+check("every step has texts for every field", set(texts["step"]) == steps
+      and all(set(s["data"]) == {"url", "token", "verify_ssl"} == set(s["data_description"]) for s in texts["step"].values()))
 entities = json.loads((COMP / "translations/en.json").read_text(encoding="utf-8"))["entity"]
 used = {p: set(re.findall(r'\(entry, "(\w+)"\)', (COMP / f"{p}.py").read_text(encoding="utf-8")))
         for p in ("binary_sensor", "sensor")}
