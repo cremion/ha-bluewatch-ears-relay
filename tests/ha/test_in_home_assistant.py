@@ -13,6 +13,8 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.bluewatch_ears_relay import relay
@@ -38,7 +40,7 @@ class BlueWatch:
     async def hello(self, request):
         ear = self.ears.get(request.headers.get("Authorization", "")[7:])
         return self._refusal(request) or web.json_response(
-            {"protocol": 1, "ear": {"id": ear, "name": f"Ear {ear}"}}
+            {"bluewatch": "2.1.1", "protocol": 1, "ear": {"id": ear, "name": f"Ear {ear}"}}
         )
 
     async def heard(self, request):
@@ -155,3 +157,84 @@ async def test_new_token_after_refusal(hass, bluewatch):
     assert result["reason"] == "reauth_successful"
     before = bluewatch.delivered
     await until(lambda: bluewatch.delivered > before + 1)
+
+
+def state_of(hass, entry, key):
+    entries = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    entity = next(e for e in entries if e.unique_id == f"{entry.entry_id}_{key}")
+    return hass.states.get(entity.entity_id)
+
+
+async def test_device_and_entities(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await until(lambda: state_of(hass, entry, "last_delivery").state != "unknown")
+    device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert [(d.configuration_url, d.sw_version) for d in device] == [(bluewatch.url, "2.1.1")]
+    assert state_of(hass, entry, "connected").state == "on"
+    assert state_of(hass, entry, "listeners_reporting").state == "0"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert state_of(hass, entry, "connected").state == "unavailable"
+
+
+@pytest.mark.parametrize("status", [401, 403, 500])
+async def test_connection_goes_off_and_comes_back(hass, bluewatch, status):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await until(lambda: bluewatch.delivered)
+    bluewatch.status = status
+    await until(lambda: state_of(hass, entry, "connected").state == "off")
+    assert "forced" in state_of(hass, entry, "connected").attributes["problem"]
+    bluewatch.status = None
+    await until(lambda: state_of(hass, entry, "connected").state == "on")
+    assert state_of(hass, entry, "connected").attributes["problem"] is None
+
+
+async def test_one_failure_does_not_flap(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    seen = []
+    hass.bus.async_listen("state_changed", lambda e: seen.append(e.data["new_state"].state))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await until(lambda: bluewatch.delivered)
+    real, calls = entry.runtime_data.client.heard, []
+
+    async def fail_once(items):
+        calls.append(1)
+        if len(calls) == 1:
+            raise relay.EarError("one hiccup")
+        return await real(items)
+
+    entry.runtime_data.client.heard = fail_once
+    await until(lambda: len(calls) > 3)
+    await hass.async_block_till_done()
+    assert "off" not in seen
+
+
+async def test_reconfigure_keeps_the_saved_token(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    hass.config_entries.async_update_entry(entry, data={"url": "http://127.0.0.1:9", "token": "bwear_a"})
+    form = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(form["flow_id"], {"url": bluewatch.url})
+    assert result["reason"] == "reconfigure_successful"
+    assert dict(entry.data) == {"url": bluewatch.url, "token": "bwear_a"}
+    await until(lambda: bluewatch.delivered)
+
+
+async def test_reconfigure_keeps_a_token_typed_with_a_wrong_address(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    form = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"url": "ftp://nope", "token": "bwear_b"}
+    )
+    assert result["errors"] == {"url": "invalid_url"}
+    token = next(k for k in result["data_schema"].schema if k == "token")
+    assert token.description == {"suggested_value": "bwear_b"}
+
+
+async def test_reauth_still_needs_a_token(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    form = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"url": bluewatch.url, "token": " "}
+    )
+    assert result["errors"] == {"token": "invalid_auth"}

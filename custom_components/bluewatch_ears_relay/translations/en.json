@@ -16,14 +16,14 @@
       },
       "reconfigure": {
         "title": "Change the BlueWatch connection",
-        "description": "Enter the address and the ear token.",
+        "description": "Change the address, the token, or both. If you leave the token empty, the saved token is sent to the address you enter, so make sure it is your own BlueWatch.",
         "data": {
           "url": "BlueWatch address",
-          "token": "Ear token"
+          "token": "New ear token (optional)"
         },
         "data_description": {
           "url": "The address you open BlueWatch with, including the port. Example: http://myserver:8080",
-          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_"
+          "token": "Leave empty to keep the saved token"
         }
       },
       "reauth_confirm": {
@@ -50,6 +50,35 @@
       "already_configured": "This ear is already set up.",
       "reconfigure_successful": "The connection was updated.",
       "reauth_successful": "The token was updated."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Connection",
+        "state_attributes": {
+          "problem": {
+            "name": "Problem"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "last_delivery": {
+        "name": "Last delivery"
+      },
+      "listeners_reporting": {
+        "name": "Proxies reporting",
+        "unit_of_measurement": "proxies",
+        "state_attributes": {
+          "reporting": {
+            "name": "Reporting"
+          },
+          "silent": {
+            "name": "Silent"
+          }
+        }
+      }
     }
   }
 }

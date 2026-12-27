@@ -44,6 +44,23 @@ setup and token are kept.
 
 Your proxies appear as listeners under that ear in BlueWatch.
 
+To change the address later, open **Settings > Devices & services > BlueWatch Ears Relay
+(unofficial)**, then the three-dot menu of the entry, then **Reconfigure**. Leave the token empty to keep
+the saved one.
+
+## The device in Home Assistant
+
+The connection is a device with a link that opens BlueWatch, and three entities:
+
+| Entity | Shows |
+|---|---|
+| Connection | On while BlueWatch accepts deliveries. Goes off after two failed deliveries in a row, or at once if BlueWatch refuses the token or the ear is paused. The `problem` attribute says why |
+| Last delivery | When BlueWatch last accepted a delivery. Refreshed every 5 minutes, and exact once the connection is lost |
+| Proxies reporting | How many proxies and adapters heard something in the last 2 minutes. The attributes name the reporting and the silent ones |
+
+For an alert when the relay stops, watch **Connection** for both `off` and `unavailable`: it is
+unavailable if Home Assistant starts while BlueWatch can't be reached.
+
 ## How it works
 
 - Every 5 seconds it reads the Bluetooth history Home Assistant already keeps for each proxy, and

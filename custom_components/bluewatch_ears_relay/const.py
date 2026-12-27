@@ -14,4 +14,7 @@ MAX_UUIDS = 24
 
 SEND_INTERVAL = 5
 MAX_RETRY_DELAY = 60
-SOFTWARE = "ha-bluewatch-ears-relay 1.0.1"
+FAILURES_BEFORE_DISCONNECTED = 2    # one failed delivery is not worth an alert
+SILENT_AFTER_SECONDS = 120          # BlueWatch fades a listener after the same time
+SHOW_DELIVERY_EVERY_SECONDS = 300   # keeps Home Assistant's history small
+SOFTWARE = "ha-bluewatch-ears-relay 1.1.0"
