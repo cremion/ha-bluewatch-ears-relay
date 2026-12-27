@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from homeassistant.core import HomeAssistant, callback
 from .api import EarAuthError, EarClient, EarError, EarPausedError
 from .const import (
     CONF_MIN_RSSI,
+    CONF_ROOM_NAMES,
     CONF_SKIP_DEVICES,
     CONF_SKIP_PROXIES,
     FAILURES_BEFORE_DISCONNECTED,
@@ -40,6 +42,7 @@ from .const import (
     SHOW_DELIVERY_EVERY_SECONDS,
     SILENT_AFTER_SECONDS,
 )
+from .rooms import proxy_areas
 
 _LOGGER = logging.getLogger(__name__)
 _MAC_SUFFIX = re.compile(r"\s*\((?:[0-9A-F]{2}:){5}[0-9A-F]{2}\)$", re.IGNORECASE)
@@ -55,6 +58,23 @@ def listener_names(scanners: list[Any]) -> dict[str, str]:
         if used.count(name[:MAX_LISTENER_LEN]) == 1
         else f"{name[: MAX_LISTENER_LEN - 6]} {source[-5:]}"
         for source, name in short.items()
+    }
+
+
+def use_rooms(names: dict[str, str], areas: dict[str, str]) -> dict[str, str]:
+    """Names by room. `areas` holds offline proxies too: whether a room is shared
+    must not depend on who is online, or listeners would change their names."""
+    in_room = Counter(areas.values())
+    rooms = {}
+    for source, name in names.items():
+        area = areas.get(source.upper())
+        if area:
+            name = area if in_room[area] == 1 else f"{area} ({name})"
+        rooms[source] = name[:MAX_LISTENER_LEN]
+    used = Counter(rooms.values())
+    return {
+        source: name if used[name] == 1 else f"{name[: MAX_LISTENER_LEN - 6]} {source[-5:]}"
+        for source, name in rooms.items()
     }
 
 
@@ -121,6 +141,7 @@ class Relay:
         options = entry.options if entry else {}
         self._skip_proxies = frozenset(options.get(CONF_SKIP_PROXIES, ()))
         self._skip_devices = frozenset(options.get(CONF_SKIP_DEVICES, ()))
+        self._room_names: bool = options.get(CONF_ROOM_NAMES, False)
         self._min_rssi: float = options.get(CONF_MIN_RSSI, -126)  # -127 means no reading
         # (scanner source, address) -> time of the last delivered observation
         self._delivered: dict[tuple[str, str], float] = {}
@@ -173,6 +194,8 @@ class Relay:
         mono, wall = time.monotonic(), time.time()
         scanners = bluetooth.async_current_scanners(self.hass)
         names = listener_names(scanners)
+        if self._room_names:
+            names = use_rooms(names, proxy_areas(self.hass))
         # Named before any are left out, so a choice never renames the others.
         scanners = [s for s in scanners if s.source not in self._skip_proxies]
         self.listeners = sorted(names[s.source] for s in scanners)

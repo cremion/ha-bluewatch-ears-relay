@@ -62,6 +62,8 @@ module("aiohttp", ClientError=ClientError,
        ClientSession=Any_, ClientTimeout=Any_)
 module("yarl", URL=Any_)
 module("relaypkg").__path__ = [str(COMP)]
+AREAS = {}
+module("relaypkg.rooms", proxy_areas=lambda hass: dict(AREAS))
 
 
 def load(name):
@@ -219,6 +221,28 @@ check("a proxy can be left out, and the others keep their names",
       sent == {(N, TAG), (N, OTHER)} and r.listeners == [N], str(sent))
 check("a device can be left out", heard_with(skip_devices=[TAG])[0] == {(N, OTHER)})
 check("weak signals can be left out", heard_with(min_rssi=-80)[0] == {(N, TAG), (F, TAG)})
+
+# ---- names by room ----
+AREAS.update({near.source: "Kitchen", far.source: "Attic"})
+sent, r = heard_with(room_names=True)
+check("proxies are named by room", r.listeners == ["Attic", "Kitchen"] and ("Attic", TAG) in sent, str(sent))
+check("only when asked", heard_with()[1].listeners == [N, F])
+AREAS.pop(far.source)
+check("no area: the name stays", heard_with(room_names=True)[1].listeners == ["Kitchen", F])
+door = Scanner("AA:00:00:00:00:0B", "proxy-door")
+window = Scanner("AA:00:00:00:00:0C", "proxy-window")
+AREAS.update({door.source: "Hall", window.source: "Hall"})
+SCANNERS[:] = [door, window]
+both = heard_with(room_names=True)[1].listeners
+SCANNERS[:] = [door]
+alone = heard_with(room_names=True)[1].listeners
+check("a shared room adds the proxy's name", both == ["Hall (proxy-door)", "Hall (proxy-window)"], str(both))
+check("and stays that way while the other proxy is offline", alone == ["Hall (proxy-door)"], str(alone))
+clash = relay.use_rooms({"AA:00:00:00:00:01": "Kitchen", "AA:00:00:00:00:02": "x"}, {"AA:00:00:00:00:02": "Kitchen"})
+check("a room and a proxy with one name stay distinct", len(set(clash.values())) == 2, str(clash))
+long_room = relay.use_rooms({"AA:00:00:00:00:01": "p"}, {"AA:00:00:00:00:01": "r" * 80})
+check("long rooms fit", len(long_room["AA:00:00:00:00:01"]) == const.MAX_LISTENER_LEN)
+SCANNERS[:] = [near, far]
 
 # ---- setup screen texts ----
 flow = (COMP / "config_flow.py").read_text(encoding="utf-8")

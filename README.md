@@ -67,6 +67,17 @@ leave out:
 
 What you leave out never goes to BlueWatch. What was sent before stays there until BlueWatch deletes it.
 
+## Name proxies by room
+
+In the same screen, **Name proxies by room** makes BlueWatch show the area each proxy has in Home
+Assistant, such as *Kitchen*, in place of the proxy's name.
+
+- Give each proxy its area first, on its own device page in Home Assistant. Proxies without an area
+  keep their name
+- If two proxies share an area, the proxy's name is added: *Kitchen (proxy-window)*
+- BlueWatch treats the new names as new listeners. History stays under the old names, and calibration
+  under **Config > Ears** has to be entered again. The same happens if you rename an area later
+
 ## The device in Home Assistant
 
 The connection is a device with a link that opens BlueWatch's Ears page, and three entities:

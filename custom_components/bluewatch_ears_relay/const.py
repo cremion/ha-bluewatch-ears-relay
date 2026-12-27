@@ -7,6 +7,9 @@ CONF_SKIP_PROXIES = "skip_proxies"
 CONF_SKIP_DEVICES = "skip_devices"
 CONF_MIN_RSSI = "min_rssi"
 
+# Option: call each proxy by its area in Home Assistant.
+CONF_ROOM_NAMES = "room_names"
+
 # Limits below follow the ear API of BlueWatch 2.1.1 (bluewatch/ears.py).
 PROTOCOL_VERSION = 1
 MAX_ITEMS_PER_POST = 200        # BlueWatch accepts 400
@@ -24,4 +27,4 @@ MAX_RETRY_DELAY = 60
 FAILURES_BEFORE_DISCONNECTED = 2    # one failed delivery is not worth an alert
 SILENT_AFTER_SECONDS = 120          # BlueWatch fades a listener after the same time
 SHOW_DELIVERY_EVERY_SECONDS = 300   # keeps Home Assistant's history small
-SOFTWARE = "ha-bluewatch-ears-relay 1.2.1"
+SOFTWARE = "ha-bluewatch-ears-relay 1.3.0"
