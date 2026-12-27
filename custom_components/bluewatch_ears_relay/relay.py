@@ -24,6 +24,9 @@ from homeassistant.core import HomeAssistant, callback
 
 from .api import EarAuthError, EarClient, EarError, EarPausedError
 from .const import (
+    CONF_MIN_RSSI,
+    CONF_SKIP_DEVICES,
+    CONF_SKIP_PROXIES,
     FAILURES_BEFORE_DISCONNECTED,
     MAX_AGE_SECONDS,
     MAX_BYTES_PER_POST,
@@ -115,6 +118,10 @@ class Relay:
         self.hass = hass
         self.entry = entry
         self.client = client
+        options = entry.options if entry else {}
+        self._skip_proxies = frozenset(options.get(CONF_SKIP_PROXIES, ()))
+        self._skip_devices = frozenset(options.get(CONF_SKIP_DEVICES, ()))
+        self._min_rssi: float = options.get(CONF_MIN_RSSI, -126)  # -127 means no reading
         # (scanner source, address) -> time of the last delivered observation
         self._delivered: dict[tuple[str, str], float] = {}
         self.accepted = 0
@@ -165,7 +172,9 @@ class Relay:
         mono, wall = time.monotonic(), time.time()
         scanners = bluetooth.async_current_scanners(self.hass)
         names = listener_names(scanners)
-        self.listeners = sorted(names.values())
+        # Named before any are left out, so a choice never renames the others.
+        scanners = [s for s in scanners if s.source not in self._skip_proxies]
+        self.listeners = sorted(names[s.source] for s in scanners)
         found = []
         reporting = []
         for scanner in scanners:
@@ -174,7 +183,9 @@ class Relay:
                 reporting.append(names[scanner.source])
             for address, (device, adv) in scanner.discovered_devices_and_advertisement_data.items():
                 at = heard_at.get(address)
-                if at is None or mono - at > MAX_AGE_SECONDS or adv.rssi <= -127:
+                if at is None or mono - at > MAX_AGE_SECONDS or adv.rssi < self._min_rssi:
+                    continue
+                if address.upper() in self._skip_devices:
                     continue
                 key = (scanner.source, address)
                 if key in self._delivered and self._delivered[key] >= at:

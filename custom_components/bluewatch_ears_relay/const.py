@@ -2,6 +2,11 @@
 
 DOMAIN = "bluewatch_ears_relay"
 
+# Options: what is not sent. Nothing is left out unless the user chooses to.
+CONF_SKIP_PROXIES = "skip_proxies"
+CONF_SKIP_DEVICES = "skip_devices"
+CONF_MIN_RSSI = "min_rssi"
+
 # Limits below follow the ear API of BlueWatch 2.1.1 (bluewatch/ears.py).
 PROTOCOL_VERSION = 1
 MAX_ITEMS_PER_POST = 200        # BlueWatch accepts 400
@@ -19,4 +24,4 @@ MAX_RETRY_DELAY = 60
 FAILURES_BEFORE_DISCONNECTED = 2    # one failed delivery is not worth an alert
 SILENT_AFTER_SECONDS = 120          # BlueWatch fades a listener after the same time
 SHOW_DELIVERY_EVERY_SECONDS = 300   # keeps Home Assistant's history small
-SOFTWARE = "ha-bluewatch-ears-relay 1.1.1"
+SOFTWARE = "ha-bluewatch-ears-relay 1.2.0"

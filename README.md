@@ -48,6 +48,25 @@ To change the address later, open **Settings > Devices & services > BlueWatch Ea
 (unofficial)**, then the three-dot menu of the entry, then **Reconfigure**. Leave the token empty to keep
 the saved one.
 
+**HTTPS with a self-signed certificate:** turn off **Check the HTTPS certificate** in the setup screen.
+Do this only on a network you trust.
+
+**BlueWatch behind a reverse proxy:** an address with a path, such as `https://example.com/bluewatch`,
+works if the proxy passes that path on to BlueWatch.
+
+## Choose what is sent
+
+By default everything your proxies hear is sent, including your neighbors' and visitors' devices. In
+**Settings > Devices & services > BlueWatch Ears Relay (unofficial)**, click the gear of the entry to
+leave out:
+
+- **Proxies**, for example the one next to a neighbor's wall
+- **Devices**, by Bluetooth address. This only works for devices whose address never changes. Phones
+  change theirs regularly
+- **Weak signals**, which mostly come from outside your home
+
+What you leave out never goes to BlueWatch. What was sent before stays there until BlueWatch deletes it.
+
 ## The device in Home Assistant
 
 The connection is a device with a link that opens BlueWatch's Ears page, and three entities:
