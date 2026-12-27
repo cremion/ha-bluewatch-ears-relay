@@ -6,6 +6,16 @@ BlueWatch as its own listener, so you can see which room a device is nearest to.
 
 This is not an official BlueWatch project.
 
+## Why this exists
+
+BlueWatch can use extra listeners around the house, called *ears*. For Home Assistant, its README
+says to install the *BlueWatch Ears* integration, but doesn't link to it, and we couldn't find it
+published anywhere (December 2026). This integration was written to fill that gap, using the ear
+connection BlueWatch already has.
+
+If the official integration is available to you, look at that one first. Don't run both against the
+same BlueWatch, or everything your proxies hear is sent twice.
+
 ## What you need
 
 - Home Assistant 2026.10.4 or newer, with at least one Bluetooth adapter or Bluetooth proxy
