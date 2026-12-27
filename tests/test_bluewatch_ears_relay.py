@@ -125,7 +125,7 @@ class Client:
         if self.fail:
             raise api.EarError("down")
         self.posts.append(items)
-        return len(items)
+        return len(items), 0
 
 
 SCANNERS[:] = [bedroom, kitchen]

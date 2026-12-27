@@ -93,7 +93,9 @@ unavailable if Home Assistant starts while BlueWatch can't be reached.
 ## If something is wrong
 
 Go to **Settings > Devices & services > BlueWatch Ears Relay (unofficial)** and download the
-diagnostics. They show the listeners, how much BlueWatch accepted and the last error. They include
+diagnostics. They show which listeners are silent, how much BlueWatch accepted and skipped, the
+versions and the last error. BlueWatch skips observations that are invalid, more than a minute old or
+dated in the future, so a growing number can mean that a clock is wrong. The diagnostics include
 your BlueWatch address and proxy names, but never the token.
 
 Report problems in [Issues](https://github.com/cremion/ha-bluewatch-ears-relay/issues).

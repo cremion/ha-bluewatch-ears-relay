@@ -49,7 +49,7 @@ class BlueWatch:
         if refusal := self._refusal(request):
             return refusal
         self.delivered += 1
-        return web.json_response({"taken": 0})
+        return web.json_response({"taken": 0, "skipped": 1})
 
 
 async def until(condition):
@@ -335,7 +335,17 @@ async def test_diagnostics_hold_no_token_or_addresses(hass, bluewatch):
 
     entry = add_entry(hass, bluewatch, "bwear_a")
     hass.config_entries.async_update_entry(entry, options={"skip_devices": ["C0:DE:00:00:00:01"]})
-    assert await hass.config_entries.async_setup(entry.entry_id)
+    proxy = SimpleNamespace(
+        source="AA:00:00:00:00:01", name="proxy-empty", discovered_device_timestamps={},
+        discovered_devices_and_advertisement_data={},
+    )
+    with patch.object(relay.bluetooth, "async_current_scanners", return_value=[proxy]):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await until(lambda: entry.runtime_data.last_delivery)
     found = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+    assert found["bluewatch_version"] == "2.1.1"
+    assert found["listeners"] == {"proxy-empty": "silent"}
+    assert found["observations_skipped"] > 0
+    assert found["last_delivery"]
     assert found["not_sent"] == {"proxies": 0, "devices": 1, "weaker_than": None}
     assert "bwear_a" not in str(found) and "C0:DE" not in str(found)
