@@ -50,7 +50,7 @@ the saved one.
 
 ## The device in Home Assistant
 
-The connection is a device with a link that opens BlueWatch, and three entities:
+The connection is a device with a link that opens BlueWatch's Ears page, and three entities:
 
 | Entity | Shows |
 |---|---|
