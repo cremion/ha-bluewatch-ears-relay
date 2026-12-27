@@ -3,6 +3,12 @@
 Each version's section becomes its release notes. A pull request that raises `version` in
 `manifest.json` adds its section here.
 
+## 1.4.1: one name for each proxy
+
+- **Fixed:** a proxy could appear under two names in Home Assistant, such as "BLE Proxy Front" and "ble-proxy-front", depending on whether it was online. It now always has the name that BlueWatch shows. Labels on the device page may change. Entity IDs, automations and what is sent to BlueWatch stay the same.
+
+Restart Home Assistant after updating.
+
 ## 1.4.0: alerts, counts and a pause switch
 
 - **Devices heard by each proxy:** a new entity for every proxy. Useful for placing proxies, and for spotting one that hears much less than it used to.
