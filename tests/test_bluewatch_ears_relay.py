@@ -54,7 +54,7 @@ SCANNERS = []
 module("homeassistant").__path__ = []
 bt = module("homeassistant.components.bluetooth", async_current_scanners=lambda hass: list(SCANNERS))
 module("homeassistant.components", bluetooth=bt).__path__ = []
-module("homeassistant.config_entries", ConfigEntry=Any_)
+module("homeassistant.config_entries", ConfigEntry=Any_, SOURCE_REAUTH="reauth")
 module("homeassistant.core", HomeAssistant=Any_, callback=lambda f: f)
 module("aiohttp", ClientError=type("ClientError", (Exception,), {}), ClientSession=Any_, ClientTimeout=Any_)
 module("yarl", URL=Any_)
@@ -107,6 +107,11 @@ twins = relay.listener_names([Scanner("AA:00:00:00:00:03", "x" * 60), Scanner("A
 check("same names stay distinct and short", len(set(twins.values())) == 2
       and all(len(n) <= const.MAX_LISTENER_LEN for n in twins.values()), str(twins))
 
+long = "Upstairs hallway bluetooth proxy behind the bookcase "
+near = relay.listener_names([Scanner("AA:00:00:00:00:05", long + "north"), Scanner("AA:00:00:00:00:06", long + "south")])
+check("long names that differ only at the end stay distinct", len(set(near.values())) == 2
+      and all(len(n) <= const.MAX_LISTENER_LEN for n in near.values()), str(near))
+
 
 # ---- observations and delivery ----
 class Client:
@@ -155,6 +160,14 @@ for n in range(const.MAX_ITEMS_PER_POST * 2 + 5):
 client.posts.clear()
 asyncio.run(r.send_once())
 check("big batches are split", [len(p) for p in client.posts] == [const.MAX_ITEMS_PER_POST] * 2 + [5])
+big = {"x": "0" * 3000}
+parts = relay.split_batch([(None, 0, big)] * const.MAX_ITEMS_PER_POST)
+check("batches stay under BlueWatch's size limit", sum(map(len, parts)) == const.MAX_ITEMS_PER_POST
+      and all(len(json.dumps([i[2] for i in p])) < 512 * 1024 for p in parts), str([len(p) for p in parts]))
+many = types.SimpleNamespace(rssi=-50, local_name=None, tx_power=None, service_uuids=[], service_data={},
+                             manufacturer_data={n: b"x" for n in range(12)})
+kept = list(relay.build_item(TAG, None, many, "x", 0)["m"])
+check("the newest manufacturer data is kept", kept == [str(n) for n in range(4, 12)], str(kept))
 
 # ---- setup screen texts ----
 flow = (COMP / "config_flow.py").read_text(encoding="utf-8")

@@ -4,3 +4,4 @@ __pycache__/
 .env
 secrets.yaml
 .DS_Store
+.pytest_cache/
