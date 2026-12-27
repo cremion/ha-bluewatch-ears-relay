@@ -124,6 +124,12 @@ The tests in `tests/ha` run the relay inside a real Home Assistant (Python 3.14)
 
 Every Monday, `tests/ha/newest.py` tries the relay in the newest Home Assistant.
 
+## Releases
+
+A pull request that raises `version` in `manifest.json` also adds that version's section to
+[CHANGELOG.md](CHANGELOG.md). Once it is merged and the checks pass on `main`, the release publishes
+itself. A pull request that leaves the version alone releases nothing.
+
 ## License
 
 [MIT](LICENSE)

@@ -85,6 +85,14 @@ const, api, relay = load("const"), load("api"), load("relay")
 manifest = json.loads((COMP / "manifest.json").read_text(encoding="utf-8"))
 check("manifest and const name the folder's domain", manifest["domain"] == const.DOMAIN == DOMAIN)
 check("manifest version matches the software string", const.SOFTWARE.endswith(manifest["version"]))
+spec = importlib.util.spec_from_file_location("release_notes", ROOT / ".github/release_notes.py")
+release_notes = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release_notes)
+try:
+    title, notes = release_notes.entry(manifest["version"])
+    check("the changelog has notes for this version", bool(title and notes))
+except SystemExit as err:
+    check("the changelog has notes for this version", False, str(err))
 check("manifest depends on bluetooth", "bluetooth" in manifest["dependencies"])
 
 
