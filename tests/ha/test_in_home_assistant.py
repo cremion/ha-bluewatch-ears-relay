@@ -421,6 +421,36 @@ async def test_offline_proxies_have_a_count(hass, bluewatch):
     assert len(er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)) == 5
 
 
+async def test_a_proxy_has_one_name_online_and_offline(hass, bluewatch):
+    """As ESPHome does it: friendly name on the device, device name on the scanner."""
+    source = "AA:00:00:00:00:01"
+    proxy = MockConfigEntry(
+        domain="bluetooth", unique_id=source, title=f"ble-proxy-front ({source})",
+        data={"source_domain": "esphome"},
+    )
+    proxy.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=proxy.entry_id, name=f"BLE Proxy Front ({source})",
+        connections={(dr.CONNECTION_BLUETOOTH, source)},
+    )
+    scanner = SimpleNamespace(
+        source=source, name=f"ble-proxy-front ({source})", discovered_device_timestamps={},
+        discovered_devices_and_advertisement_data={},
+    )
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    key, seen = f"{source}_devices_heard", set()
+    for online in ([], [scanner]):
+        with patch.object(relay.bluetooth, "async_current_scanners", return_value=online):
+            if entry.state is ConfigEntryState.LOADED:
+                assert await hass.config_entries.async_reload(entry.entry_id)
+            else:
+                assert await hass.config_entries.async_setup(entry.entry_id)
+            assert entry.runtime_data.listeners == ["ble-proxy-front"]
+            state = state_of(hass, entry, key)
+            seen.add((state.entity_id, state.name))
+    assert len(seen) == 1
+
+
 async def test_pause_survives_restart_and_options(hass, bluewatch):
     entry = add_entry(hass, bluewatch, "bwear_a")
     assert await hass.config_entries.async_setup(entry.entry_id)
