@@ -15,6 +15,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -318,6 +319,7 @@ async def test_options(hass, bluewatch):
         assert result["type"] == "create_entry"
         assert dict(entry.options) == {
             "skip_proxies": [proxy.source], "skip_devices": ["C0:DE:00:00:00:01"], "min_rssi": -85,
+            "room_names": False,
         }
         await until(lambda: entry.state is ConfigEntryState.LOADED and entry.runtime_data is not first)
         await until(lambda: entry.runtime_data.last_delivery)
@@ -327,7 +329,9 @@ async def test_options(hass, bluewatch):
     result = await hass.config_entries.options.async_configure(
         form["flow_id"], {"skip_proxies": [proxy.source], "skip_devices": []}
     )
-    assert dict(entry.options) == {"skip_proxies": [proxy.source], "skip_devices": []}
+    assert dict(entry.options) == {
+        "skip_proxies": [proxy.source], "skip_devices": [], "room_names": False,
+    }
 
 
 async def test_diagnostics_hold_no_token_or_addresses(hass, bluewatch):
@@ -349,3 +353,38 @@ async def test_diagnostics_hold_no_token_or_addresses(hass, bluewatch):
     assert found["last_delivery"]
     assert found["not_sent"] == {"proxies": 0, "devices": 1, "weaker_than": None}
     assert "bwear_a" not in str(found) and "C0:DE" not in str(found)
+
+
+async def test_room_names(hass, bluewatch):
+    """An ESPHome proxy: one device for the board, one for its scanner."""
+    source = "AA:00:00:00:00:01"
+    esphome = MockConfigEntry(domain="esphome")
+    esphome.add_to_hass(hass)
+    scanner_entry = MockConfigEntry(domain="bluetooth")
+    scanner_entry.add_to_hass(hass)
+    devices, areas = dr.async_get(hass), ar.async_get(hass)
+    board = devices.async_get_or_create(
+        config_entry_id=esphome.entry_id, connections={(dr.CONNECTION_NETWORK_MAC, source)}
+    )
+    scanner = devices.async_get_or_create(
+        config_entry_id=scanner_entry.entry_id, connections={(dr.CONNECTION_BLUETOOTH, source)}
+    )
+    devices.async_update_device(scanner.id, via_device_id=board.id)
+    proxy = SimpleNamespace(
+        source=source, name="proxy-1", discovered_device_timestamps={},
+        discovered_devices_and_advertisement_data={},
+    )
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    with patch.object(relay.bluetooth, "async_current_scanners", return_value=[proxy]):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await until(lambda: entry.runtime_data.listeners == ["proxy-1"])
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        await hass.config_entries.options.async_configure(form["flow_id"], {"room_names": True})
+        await until(lambda: entry.state is ConfigEntryState.LOADED)
+        await until(lambda: entry.runtime_data.listeners == ["proxy-1"])
+        kitchen, attic = areas.async_create("Kitchen"), areas.async_create("Attic")
+        devices.async_update_device(scanner.id, area_id=kitchen.id)
+        await until(lambda: entry.runtime_data.listeners == ["Kitchen"])
+        # The board was moved. The scanner still has the old area.
+        devices.async_update_device(board.id, area_id=attic.id)
+        await until(lambda: entry.runtime_data.listeners == ["Attic"])

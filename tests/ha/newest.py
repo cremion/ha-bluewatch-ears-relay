@@ -152,6 +152,20 @@ async def scenario(hass, url, bluewatch):
         )
         check("one device", len(devices) == 1)
 
+        # The lookup of a proxy's area, with the relay's own device posing as a scanner.
+        from custom_components.bluewatch_ears_relay import rooms
+
+        registry = device_registry.async_get(hass)
+        area = area_registry.async_get(hass).async_create("Kitchen")
+        source = "AA:00:00:00:00:01"
+        registry.async_update_device(
+            devices[0].id, area_id=area.id,
+            new_connections={(device_registry.CONNECTION_BLUETOOTH, source)},
+        )
+        with patch.object(hass.config_entries, "async_entries", return_value=[entry]):
+            found = rooms.proxy_areas(hass)
+        check("a proxy's area is found", found == {source: "Kitchen"}, str(found))
+
         def connection():
             return [s.state for s in hass.states.async_all("binary_sensor")]
 

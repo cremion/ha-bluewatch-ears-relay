@@ -91,14 +91,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Choose what is sent",
+        "title": "Choose what is sent, and how proxies are named",
         "description": "Everything is sent unless you leave it out here. What you leave out never goes to BlueWatch. What was sent before stays there.",
         "data": {
+          "room_names": "Name proxies by room",
           "skip_proxies": "Proxies to leave out",
           "skip_devices": "Devices to leave out",
           "min_rssi": "Weakest signal to send"
         },
         "data_description": {
+          "room_names": "BlueWatch shows the area each proxy has in Home Assistant, such as Kitchen. It treats the new names as new listeners: history stays under the old names, and calibration has to be entered again. Proxies without an area keep their name",
           "skip_proxies": "Nothing these proxies hear is sent",
           "skip_devices": "Bluetooth addresses such as AA:BB:CC:DD:EE:FF. Phones and many other devices change theirs regularly, so this only works for devices with a fixed address",
           "min_rssi": "Closer to zero is stronger: -60 is nearby, -90 is far away. Leave empty to send everything"
