@@ -125,6 +125,7 @@ class Relay:
         # (scanner source, address) -> time of the last delivered observation
         self._delivered: dict[tuple[str, str], float] = {}
         self.accepted = 0
+        self.skipped = 0  # BlueWatch found these invalid, too old or in the future
         self.failures = 0
         self.last_error: str | None = None
         self.listeners: list[str] = []
@@ -203,7 +204,9 @@ class Relay:
     async def send_once(self) -> None:
         """Deliver what is new. Undelivered observations stay for next time."""
         for part in split_batch(self.collect()):
-            self.accepted += await self.client.heard([item for _, _, item in part])
+            accepted, skipped = await self.client.heard([item for _, _, item in part])
+            self.accepted += accepted
+            self.skipped += skipped
             for key, at, _ in part:
                 self._delivered[key] = at
             self.last_delivery = datetime.now(UTC)

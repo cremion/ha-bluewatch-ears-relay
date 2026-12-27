@@ -24,4 +24,4 @@ MAX_RETRY_DELAY = 60
 FAILURES_BEFORE_DISCONNECTED = 2    # one failed delivery is not worth an alert
 SILENT_AFTER_SECONDS = 120          # BlueWatch fades a listener after the same time
 SHOW_DELIVERY_EVERY_SECONDS = 300   # keeps Home Assistant's history small
-SOFTWARE = "ha-bluewatch-ears-relay 1.2.0"
+SOFTWARE = "ha-bluewatch-ears-relay 1.2.1"

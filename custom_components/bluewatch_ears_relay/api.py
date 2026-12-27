@@ -66,14 +66,14 @@ class EarClient:
             raise EarNotBlueWatchError(f"unsupported ear protocol {data.get('protocol')}")
         return data
 
-    async def heard(self, items: list[dict[str, Any]]) -> int:
-        """Deliver observations. Returns how many BlueWatch accepted."""
+    async def heard(self, items: list[dict[str, Any]]) -> tuple[int, int]:
+        """Deliver observations. Returns how many BlueWatch accepted and skipped."""
         data = await self._request(
             "POST",
             "/api/ears/v1/heard",
             {"v": PROTOCOL_VERSION, "sent": time.time(), "software": SOFTWARE, "heard": items},
         )
-        return int(data.get("taken", 0))
+        return int(data.get("taken", 0)), int(data.get("skipped", 0))
 
     async def _request(self, method: str, path: str, body: Any = None) -> dict[str, Any]:
         try:
