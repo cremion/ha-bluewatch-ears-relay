@@ -21,9 +21,8 @@ async def async_get_config_entry_diagnostics(
         "bluewatch": entry.data[CONF_URL],
         "bluewatch_version": relay.bluewatch_version,
         "last_delivery": relay.last_delivery.isoformat() if relay.last_delivery else None,
-        "listeners": {
-            name: "reporting" if name in relay.reporting else "silent" for name in relay.listeners
-        },
+        "devices_heard": {name: relay.heard[source] for source, name in relay.names.items()},
+        "paused": relay.paused,
         "room_names": entry.options.get(CONF_ROOM_NAMES, False),
         # Counts only: the addresses are nobody else's business.
         "not_sent": {

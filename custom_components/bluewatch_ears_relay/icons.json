@@ -1,8 +1,23 @@
 {
   "entity": {
     "sensor": {
-      "last_delivery": { "default": "mdi:clock-check-outline" },
-      "listeners_reporting": { "default": "mdi:ear-hearing" }
+      "last_delivery": {
+        "default": "mdi:clock-check-outline"
+      },
+      "listeners_reporting": {
+        "default": "mdi:ear-hearing"
+      },
+      "devices_heard": {
+        "default": "mdi:bluetooth-audio"
+      }
+    },
+    "switch": {
+      "sending": {
+        "default": "mdi:broadcast",
+        "state": {
+          "off": "mdi:broadcast-off"
+        }
+      }
     }
   }
 }

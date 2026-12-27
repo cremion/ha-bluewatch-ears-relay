@@ -80,16 +80,28 @@ Assistant, such as *Kitchen*, in place of the proxy's name.
 
 ## The device in Home Assistant
 
-The connection is a device with a link that opens BlueWatch's Ears page, and three entities:
+The connection is a device with a link that opens BlueWatch's Ears page, and these entities:
 
 | Entity | Shows |
 |---|---|
 | Connection | On while BlueWatch accepts deliveries. Goes off after two failed deliveries in a row, or at once if BlueWatch refuses the token or the ear is paused. The `problem` attribute says why |
 | Last delivery | When BlueWatch last accepted a delivery. Refreshed every 5 minutes, and exact once the connection is lost |
 | Proxies reporting | How many proxies and adapters heard something in the last 2 minutes. The attributes name the reporting and the silent ones |
+| Devices heard by ... | One for each proxy: how many devices it heard in the last 2 minutes. 0 when it is silent or offline. Refreshed every 5 minutes, and at once when it goes to 0 or comes back. Counts everything the proxy hears, also what you chose not to send |
+| Sending | Turn off to pause. BlueWatch then gets nothing that is heard, also not later. It stays off after a restart, until you turn it on. Connection stays on, because the relay keeps checking it |
 
-For an alert when the relay stops, watch **Connection** for both `off` and `unavailable`: it is
-unavailable if Home Assistant starts while BlueWatch can't be reached.
+## Alerts
+
+A ready-made automation tells you when BlueWatch stops receiving, or when a proxy goes silent or
+offline, and again when it is back:
+
+[![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcremion%2Fha-bluewatch-ears-relay%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fbluewatch_ears_relay%2Falert.yaml)
+
+Choose the relay's **Connection**, the **Devices heard by ...** entity of each proxy to watch, how long a
+problem must last, and where to send the notification.
+
+If you write your own, watch **Connection** for both `off` and `unavailable`: it is unavailable if Home
+Assistant starts while BlueWatch can't be reached.
 
 ## How it works
 

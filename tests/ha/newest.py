@@ -146,7 +146,7 @@ async def scenario(hass, url, bluewatch):
             return
         entry = result["result"]
         check("the relay delivers", await until(lambda: bluewatch.delivered > 1), str(entry.state))
-        check("three entities", len(hass.states.async_all()) == 3)
+        check("four entities", len(hass.states.async_all()) == 4)
         devices = device_registry.async_entries_for_config_entry(
             device_registry.async_get(hass), entry.entry_id
         )
@@ -164,6 +164,9 @@ async def scenario(hass, url, bluewatch):
         )
         with patch.object(hass.config_entries, "async_entries", return_value=[entry]):
             found = rooms.proxy_areas(hass)
+        with patch.object(hass.config_entries, "async_entries", return_value=[entry]):
+            names = rooms.proxy_names(hass)
+        check("a proxy's name is found", list(names) == [source], str(names))
         check("a proxy's area is found", found == {source: "Kitchen"}, str(found))
 
         def connection():

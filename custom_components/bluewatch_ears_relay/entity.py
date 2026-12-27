@@ -16,10 +16,10 @@ class RelayEntity(Entity):
     _attr_has_entity_name = True
     _attr_should_poll = False
 
-    def __init__(self, entry: ConfigEntry, key: str) -> None:
+    def __init__(self, entry: ConfigEntry, key: str, unique: str | None = None) -> None:
         self.relay = entry.runtime_data
         self._attr_translation_key = key
-        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_unique_id = f"{entry.entry_id}_{unique or key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             entry_type=DeviceEntryType.SERVICE,
