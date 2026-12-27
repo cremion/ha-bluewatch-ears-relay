@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+Offline checks for the BlueWatch Ears Relay integration.
+
+    python3 -I tests/test_bluewatch_ears_relay.py
+
+Must print "failures: 0". Standard library only: Home Assistant is replaced by small stand-ins, so
+this proves the relay's own logic and the wiring, not HA's behaviour. Touches nothing live.
+
+What it checks
+  * Every .py file parses; manifest.json / const.py agree on the domain; the domain is the folder.
+  * Listener names: the " (MAC)" suffix goes, duplicates stay distinct, BlueWatch's length limit.
+  * Observations: BlueWatch ear format, hex payloads, stale and signal-less ones left out.
+  * Delivery: each observation once; kept and retried after a failure; big batches are split.
+  * Setup screen texts exist for every step, error and field in config_flow.py.
+"""
+import ast
+import asyncio
+import importlib.util
+import json
+import re
+import sys
+import time
+import types
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+DOMAIN = "bluewatch_ears_relay"
+COMP = ROOT / "custom_components" / DOMAIN
+failures = 0
+
+
+def check(name, ok, detail=""):
+    global failures
+    if not ok:
+        failures += 1
+    print(("ok    " if ok else "FAIL  ") + name + (f"  {detail}" if detail and not ok else ""))
+
+
+def module(name, **attrs):
+    mod = types.ModuleType(name)
+    mod.__dict__.update(attrs)
+    sys.modules[name] = mod
+    return mod
+
+
+class Any_:
+    def __init__(self, *a, **k):
+        pass
+
+
+SCANNERS = []
+module("homeassistant").__path__ = []
+bt = module("homeassistant.components.bluetooth", async_current_scanners=lambda hass: list(SCANNERS))
+module("homeassistant.components", bluetooth=bt).__path__ = []
+module("homeassistant.config_entries", ConfigEntry=Any_)
+module("homeassistant.core", HomeAssistant=Any_, callback=lambda f: f)
+module("aiohttp", ClientError=type("ClientError", (Exception,), {}), ClientSession=Any_, ClientTimeout=Any_)
+module("yarl", URL=Any_)
+module("relaypkg").__path__ = [str(COMP)]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(f"relaypkg.{name}", COMP / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# ---- files ----
+for path in sorted(COMP.glob("*.py")):
+    try:
+        ast.parse(path.read_text(encoding="utf-8"))
+        check(f"parses: {path.name}", True)
+    except SyntaxError as err:
+        check(f"parses: {path.name}", False, str(err))
+const, api, relay = load("const"), load("api"), load("relay")
+manifest = json.loads((COMP / "manifest.json").read_text(encoding="utf-8"))
+check("manifest and const name the folder's domain", manifest["domain"] == const.DOMAIN == DOMAIN)
+check("manifest version matches the software string", const.SOFTWARE.endswith(manifest["version"]))
+check("manifest depends on bluetooth", "bluetooth" in manifest["dependencies"])
+
+
+# ---- names ----
+class Scanner:
+    def __init__(self, source, name):
+        self.source, self.name = source, name
+        self.discovered_device_timestamps = {}
+        self.discovered_devices_and_advertisement_data = {}
+
+    def hear(self, mac, rssi=-60, ago=0.0, **adv):
+        fields = dict(rssi=rssi, local_name=None, tx_power=None, manufacturer_data={},
+                      service_uuids=[], service_data={})
+        fields.update(adv)
+        self.discovered_device_timestamps[mac] = time.monotonic() - ago
+        self.discovered_devices_and_advertisement_data[mac] = (
+            types.SimpleNamespace(name=None), types.SimpleNamespace(**fields))
+
+
+bedroom = Scanner("AA:00:00:00:00:01", "proxy-bedroom (AA:00:00:00:00:01)")
+kitchen = Scanner("AA:00:00:00:00:02", "proxy-kitchen (AA:00:00:00:00:02)")
+check("listener names lose the MAC suffix", relay.listener_names([bedroom, kitchen]) == {
+    bedroom.source: "proxy-bedroom", kitchen.source: "proxy-kitchen"})
+twins = relay.listener_names([Scanner("AA:00:00:00:00:03", "x" * 60), Scanner("AA:00:00:00:00:04", "x" * 60)])
+check("same names stay distinct and short", len(set(twins.values())) == 2
+      and all(len(n) <= const.MAX_LISTENER_LEN for n in twins.values()), str(twins))
+
+
+# ---- observations and delivery ----
+class Client:
+    def __init__(self):
+        self.posts, self.fail = [], False
+
+    async def heard(self, items):
+        if self.fail:
+            raise api.EarError("down")
+        self.posts.append(items)
+        return len(items)
+
+
+SCANNERS[:] = [bedroom, kitchen]
+TAG = "C0:DE:00:00:00:01"
+bedroom.hear(TAG, -80, local_name="Tag", tx_power=-59, manufacturer_data={76: b"\x02\x15"},
+         service_uuids=["0000180f-0000-1000-8000-00805f9b34fb"], service_data={"fe2c": b"\x0a"})
+kitchen.hear(TAG, -50, ago=10)
+kitchen.hear("C0:DE:00:00:00:02", ago=const.MAX_AGE_SECONDS + 1)
+kitchen.hear("C0:DE:00:00:00:03", rssi=-127)
+client = Client()
+r = relay.Relay(None, None, client)
+asyncio.run(r.send_once())
+sent = {(i["by"], i["mac"]): i for i in client.posts[0]}
+check("one observation per proxy; stale and signal-less left out",
+      set(sent) == {("proxy-bedroom", TAG), ("proxy-kitchen", TAG)}, str(set(sent)))
+item = dict(sent[("proxy-bedroom", TAG)])
+item.pop("at")
+check("ear format", item == {"mac": TAG, "rssi": -80, "by": "proxy-bedroom", "name": "Tag", "tx": -59,
+      "m": {"76": "0215"}, "u": ["0000180f-0000-1000-8000-00805f9b34fb"], "s": {"fe2c": "0a"}}, str(item))
+check("age is kept", 9 < time.time() - sent[("proxy-kitchen", TAG)]["at"] < 12)
+asyncio.run(r.send_once())
+check("nothing new: an empty keep-alive, no repeats", client.posts[-1] == [])
+client.fail = True
+bedroom.hear(TAG, -70)
+try:
+    asyncio.run(r.send_once())
+    check("a failed delivery raises", False)
+except api.EarError:
+    check("a failed delivery raises", True)
+client.fail = False
+asyncio.run(r.send_once())
+check("and is retried", [i["rssi"] for i in client.posts[-1]] == [-70])
+for n in range(const.MAX_ITEMS_PER_POST * 2 + 5):
+    bedroom.hear(f"D0:00:00:00:{n >> 8:02X}:{n & 255:02X}")
+client.posts.clear()
+asyncio.run(r.send_once())
+check("big batches are split", [len(p) for p in client.posts] == [const.MAX_ITEMS_PER_POST] * 2 + [5])
+
+# ---- setup screen texts ----
+flow = (COMP / "config_flow.py").read_text(encoding="utf-8")
+texts = json.loads((COMP / "translations/en.json").read_text(encoding="utf-8"))["config"]
+errors = set(re.findall(r'(?:CONF_URL|CONF_TOKEN|"base"): "(\w+)"', flow))
+check("every error has a text", bool(errors) and errors <= set(texts["error"]), str(errors - set(texts["error"])))
+steps = {"user", "reconfigure", "reauth_confirm"}
+check("every step has texts for both fields", set(texts["step"]) == steps
+      and all(set(s["data"]) == {"url", "token"} for s in texts["step"].values()))
+
+print(f"failures: {failures}")
+sys.exit(1 if failures else 0)
