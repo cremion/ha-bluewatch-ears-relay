@@ -1,3 +1,63 @@
 # BlueWatch Ears Relay (unofficial)
 
-Home Assistant integration that sends what your Bluetooth proxies hear to BlueWatch. Setup in progress.
+A Home Assistant integration that sends what your Bluetooth proxies hear to
+[BlueWatch](https://github.com/PolarPatch/BlueWatch). Each proxy or Bluetooth adapter shows up in
+BlueWatch as its own listener, so you can see which room a device is nearest to.
+
+This is not an official BlueWatch project.
+
+## What you need
+
+- Home Assistant 2026.10.4 or newer, with at least one Bluetooth adapter or Bluetooth proxy
+- BlueWatch 2.1.0 or newer, reachable from Home Assistant
+- [HACS](https://hacs.xyz)
+
+## Install
+
+1. In Home Assistant, open **HACS**.
+2. Open the three-dot menu at the top right and choose **Custom repositories**.
+3. Paste `https://github.com/cremion/ha-bluewatch-ears-relay`, choose the type **Integration**, and add it.
+4. Search HACS for **BlueWatch Ears Relay**, open it and download it.
+5. Restart Home Assistant.
+
+If you copied the relay into `custom_components` by hand before, HACS replaces those files. Your
+setup and token are kept.
+
+## Connect it to BlueWatch
+
+1. In BlueWatch, go to **Config > Ears** and create an ear. Copy the token (it starts with `bwear_`);
+   BlueWatch shows it only once.
+2. In Home Assistant, go to **Settings > Devices & services > Add integration** and choose
+   **BlueWatch Ears Relay (unofficial)**.
+3. Enter the address you open BlueWatch with, including the port (for example `http://myserver:8080`),
+   and the token.
+
+Your proxies appear as listeners under that ear in BlueWatch.
+
+## How it works
+
+- Every 5 seconds it reads the Bluetooth history Home Assistant already keeps for each proxy, and
+  sends what is new. It doesn't connect to the proxies, start scans or transmit anything over Bluetooth.
+- Data goes only to the BlueWatch address you enter. With an `http://` address, the token and the data
+  travel unencrypted, so use that only on a network you trust.
+- If BlueWatch can't be reached, it logs one warning and keeps trying. Anything older than 45 seconds is
+  dropped, not sent late.
+- If BlueWatch refuses the token, Home Assistant asks you for a new one.
+
+## If something is wrong
+
+Go to **Settings > Devices & services > BlueWatch Ears Relay (unofficial)** and download the
+diagnostics. They show the listeners, how much BlueWatch accepted and the last error. They include
+your BlueWatch address and proxy names, but never the token.
+
+Report problems in [Issues](https://github.com/cremion/ha-bluewatch-ears-relay/issues).
+
+## Tests
+
+    python3 -I tests/test_bluewatch_ears_relay.py
+
+It must print `failures: 0`. It needs only Python, not Home Assistant.
+
+## License
+
+[MIT](LICENSE)

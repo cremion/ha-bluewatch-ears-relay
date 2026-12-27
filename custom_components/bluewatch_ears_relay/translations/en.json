@@ -1,0 +1,55 @@
+{
+  "title": "BlueWatch Ears Relay (unofficial)",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to BlueWatch",
+        "description": "Everything your Bluetooth proxies hear will be passed on to BlueWatch.",
+        "data": {
+          "url": "BlueWatch address",
+          "token": "Ear token"
+        },
+        "data_description": {
+          "url": "The address you open BlueWatch with, including the port. Example: http://myserver:8080",
+          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the BlueWatch connection",
+        "description": "Enter the address and the ear token.",
+        "data": {
+          "url": "BlueWatch address",
+          "token": "Ear token"
+        },
+        "data_description": {
+          "url": "The address you open BlueWatch with, including the port. Example: http://myserver:8080",
+          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_"
+        }
+      },
+      "reauth_confirm": {
+        "title": "BlueWatch needs a new token",
+        "description": "BlueWatch no longer accepts the ear token. Create a new one in BlueWatch under Config > Ears.",
+        "data": {
+          "url": "BlueWatch address",
+          "token": "Ear token"
+        },
+        "data_description": {
+          "url": "The address you open BlueWatch with, including the port. Example: http://myserver:8080",
+          "token": "Created in BlueWatch under Config > Ears. It starts with bwear_"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "That is not a usable address.",
+      "cannot_connect": "Home Assistant cannot reach BlueWatch at this address.",
+      "not_bluewatch": "Something answered at this address, but it is not a BlueWatch that supports ears.",
+      "invalid_auth": "BlueWatch does not know this token.",
+      "paused": "This ear is paused in BlueWatch. Resume it under Config > Ears and try again."
+    },
+    "abort": {
+      "already_configured": "This ear is already set up.",
+      "reconfigure_successful": "The connection was updated.",
+      "reauth_successful": "The token was updated."
+    }
+  }
+}
