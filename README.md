@@ -90,6 +90,8 @@ The tests in `tests/ha` run the relay inside a real Home Assistant (Python 3.14)
     pip install -r tests/ha/requirements.txt
     python3 -m pytest tests/ha
 
+Every Monday, `tests/ha/newest.py` tries the relay in the newest Home Assistant.
+
 ## License
 
 [MIT](LICENSE)
