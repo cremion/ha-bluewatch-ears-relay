@@ -63,7 +63,8 @@ module("aiohttp", ClientError=ClientError,
 module("yarl", URL=Any_)
 module("relaypkg").__path__ = [str(COMP)]
 AREAS = {}
-module("relaypkg.rooms", proxy_areas=lambda hass: dict(AREAS))
+KNOWN = {}
+module("relaypkg.rooms", proxy_areas=lambda hass: dict(AREAS), proxy_names=lambda hass: dict(KNOWN))
 
 
 def load(name):
@@ -252,6 +253,51 @@ long_room = relay.use_rooms({"AA:00:00:00:00:01": "p"}, {"AA:00:00:00:00:01": "r
 check("long rooms fit", len(long_room["AA:00:00:00:00:01"]) == const.MAX_LISTENER_LEN)
 SCANNERS[:] = [near, far]
 
+# ---- counts, offline proxies and pausing ----
+AREAS.clear()
+hall = Scanner("AA:00:00:00:00:0D", "proxy-hall")
+gone = "AA:00:00:00:00:0E"
+KNOWN.update({hall.source: "proxy-hall (AA:00:00:00:00:0D)", gone: f"proxy-gone ({gone})"})
+SCANNERS[:] = [hall]
+hall.hear(TAG)
+hall.hear(OTHER, ago=const.SILENT_AFTER_SECONDS + 5)
+client = Client()
+r = relay.Relay(None, types.SimpleNamespace(options={}), client)
+asyncio.run(r.send_once())
+r._show(True)
+check("devices heard recently are counted", r.status.heard == {hall.source: 1, gone: 0}, str(r.status.heard))
+check("an offline proxy counts as silent", r.status.silent == ("proxy-gone",), str(r.status))
+hall.hear("C0:DE:00:00:00:0A")
+asyncio.run(r.send_once())
+r._show(True)
+check("a slightly different count waits", r.heard[hall.source] == 2 and r.status.heard[hall.source] == 1)
+SCANNERS[:] = []
+asyncio.run(r.send_once())
+r._show(True)
+check("going silent shows at once", r.status.heard[hall.source] == 0)
+
+SCANNERS[:] = [hall]
+hall.hear(TAG, -41)
+r.pause(True)
+client.posts.clear()
+hall.hear(TAG, -42)
+asyncio.run(r.send_once())
+check("paused: only an empty keep-alive", client.posts == [[]], str(client.posts))
+check("paused: proxies are still counted", r.heard[hall.source] > 0)
+hall.hear(TAG, -43)
+r.pause(False)
+client.posts.clear()
+asyncio.run(r.send_once())
+check("nothing heard while paused is sent later", client.posts == [[]], str(client.posts))
+hall.hear(TAG, -44)
+asyncio.run(r.send_once())
+check("then sending goes on", [i["rssi"] for i in client.posts[-1]] == [-44])
+client.posts.clear()
+hall.hear(TAG, -45)
+asyncio.run(relay.Relay(None, types.SimpleNamespace(options={"paused": True}), client).send_once())
+check("a restart does not resume", client.posts == [[]])
+KNOWN.clear()
+
 # ---- setup screen texts ----
 flow = (COMP / "config_flow.py").read_text(encoding="utf-8")
 texts = json.loads((COMP / "translations/en.json").read_text(encoding="utf-8"))["config"]
@@ -261,8 +307,8 @@ steps = {"user", "reconfigure", "reauth_confirm"}
 check("every step has texts for every field", set(texts["step"]) == steps
       and all(set(s["data"]) == {"url", "token", "verify_ssl"} == set(s["data_description"]) for s in texts["step"].values()))
 entities = json.loads((COMP / "translations/en.json").read_text(encoding="utf-8"))["entity"]
-used = {p: set(re.findall(r'\(entry, "(\w+)"\)', (COMP / f"{p}.py").read_text(encoding="utf-8")))
-        for p in ("binary_sensor", "sensor")}
+used = {p: set(re.findall(r'(?:entry|__init__\(entry), "(\w+)"', (COMP / f"{p}.py").read_text(encoding="utf-8")))
+        for p in ("binary_sensor", "sensor", "switch")}
 check("every entity has a name", used == {p: set(e) for p, e in entities.items()}, str(used))
 
 print(f"failures: {failures}")

@@ -348,7 +348,8 @@ async def test_diagnostics_hold_no_token_or_addresses(hass, bluewatch):
         await until(lambda: entry.runtime_data.last_delivery)
     found = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
     assert found["bluewatch_version"] == "2.1.1"
-    assert found["listeners"] == {"proxy-empty": "silent"}
+    assert found["devices_heard"] == {"proxy-empty": 0}
+    assert found["paused"] is False
     assert found["observations_skipped"] > 0
     assert found["last_delivery"]
     assert found["not_sent"] == {"proxies": 0, "devices": 1, "weaker_than": None}
@@ -388,3 +389,59 @@ async def test_room_names(hass, bluewatch):
         # The board was moved. The scanner still has the old area.
         devices.async_update_device(board.id, area_id=attic.id)
         await until(lambda: entry.runtime_data.listeners == ["Attic"])
+
+
+def add_proxy(hass, source, name):
+    """What Home Assistant remembers of a proxy, also while it is offline."""
+    entry = MockConfigEntry(domain="bluetooth", unique_id=source)
+    entry.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, name=f"{name} ({source})",
+        connections={(dr.CONNECTION_BLUETOOTH, source)},
+    )
+    return entry
+
+
+async def test_offline_proxies_have_a_count(hass, bluewatch):
+    add_proxy(hass, "AA:00:00:00:00:01", "proxy-hall")
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    key = "AA:00:00:00:00:01_devices_heard"
+    await until(lambda: state_of(hass, entry, key).state == "0")
+    assert state_of(hass, entry, key).name.endswith("Devices heard by proxy-hall")
+    assert state_of(hass, entry, "listeners_reporting").attributes["silent"] == ["proxy-hall"]
+
+    # A proxy that is added later gets its own entity, without a restart.
+    second = add_proxy(hass, "AA:00:00:00:00:02", "proxy-attic")
+    await until(lambda: len(hass.states.async_all("sensor")) == 4)
+
+    # One that is removed from Home Assistant is gone after the next start.
+    await hass.config_entries.async_remove(second.entry_id)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert len(er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)) == 5
+
+
+async def test_pause_survives_restart_and_options(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    switch = state_of(hass, entry, "sending")
+    assert switch.state == "on"
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": switch.entity_id}, blocking=True
+    )
+    assert state_of(hass, entry, "sending").state == "off"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert state_of(hass, entry, "sending").state == "off"
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    first = entry.runtime_data
+    await hass.config_entries.options.async_configure(form["flow_id"], {"min_rssi": -80})
+    await until(lambda: entry.state is ConfigEntryState.LOADED and entry.runtime_data is not first)
+    assert entry.runtime_data.paused
+    # Paused is not disconnected.
+    before = bluewatch.delivered
+    await until(lambda: bluewatch.delivered > before + 1)
+    assert state_of(hass, entry, "connected").state == "on"
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch.entity_id}, blocking=True
+    )
+    assert not entry.runtime_data.paused and not entry.options["paused"]

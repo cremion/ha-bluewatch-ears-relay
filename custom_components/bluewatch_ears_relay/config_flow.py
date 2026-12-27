@@ -44,12 +44,14 @@ from .api import (
 )
 from .const import (
     CONF_MIN_RSSI,
+    CONF_PAUSED,
     CONF_ROOM_NAMES,
     CONF_SKIP_DEVICES,
     CONF_SKIP_PROXIES,
     DOMAIN,
 )
-from .relay import listener_names
+from .relay import listener_names, with_offline
+from .rooms import proxy_names
 
 TOKEN_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 _ADDRESS = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
@@ -217,12 +219,16 @@ class ChooseWhatIsSent(OptionsFlowWithReload):
                 }
                 if user_input.get(CONF_MIN_RSSI) is not None:
                     options[CONF_MIN_RSSI] = int(user_input[CONF_MIN_RSSI])
+                if self.config_entry.options.get(CONF_PAUSED):
+                    options[CONF_PAUSED] = True  # only the switch may resume sending
                 return self.async_create_entry(data=options)
             errors[CONF_SKIP_DEVICES] = "invalid_address"
         current = self.config_entry.options if user_input is None else user_input
 
-        names = listener_names(bluetooth.async_current_scanners(self.hass))
-        # A proxy that is offline now must not lose its place in the list.
+        names = listener_names(
+            with_offline(bluetooth.async_current_scanners(self.hass), proxy_names(self.hass))
+        )
+        # Even a proxy that was removed must not lose its place in the list.
         for source in self.config_entry.options.get(CONF_SKIP_PROXIES, []):
             names.setdefault(source, source)
         proxies = [

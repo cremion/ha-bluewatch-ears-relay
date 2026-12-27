@@ -15,8 +15,9 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from homeassistant.components import bluetooth
@@ -26,6 +27,7 @@ from homeassistant.core import HomeAssistant, callback
 from .api import EarAuthError, EarClient, EarError, EarPausedError
 from .const import (
     CONF_MIN_RSSI,
+    CONF_PAUSED,
     CONF_ROOM_NAMES,
     CONF_SKIP_DEVICES,
     CONF_SKIP_PROXIES,
@@ -39,10 +41,10 @@ from .const import (
     MAX_RETRY_DELAY,
     MAX_UUIDS,
     SEND_INTERVAL,
-    SHOW_DELIVERY_EVERY_SECONDS,
+    SHOW_ROUTINE_EVERY_SECONDS,
     SILENT_AFTER_SECONDS,
 )
-from .rooms import proxy_areas
+from .rooms import proxy_areas, proxy_names
 
 _LOGGER = logging.getLogger(__name__)
 _MAC_SUFFIX = re.compile(r"\s*\((?:[0-9A-F]{2}:){5}[0-9A-F]{2}\)$", re.IGNORECASE)
@@ -59,6 +61,17 @@ def listener_names(scanners: list[Any]) -> dict[str, str]:
         else f"{name[: MAX_LISTENER_LEN - 6]} {source[-5:]}"
         for source, name in short.items()
     }
+
+
+def with_offline(scanners: list[Any], known: dict[str, str]) -> list[Any]:
+    """The scanners, plus a stand-in for each known one that is offline: Home
+    Assistant drops a proxy from its list as soon as the connection is lost."""
+    online = {scanner.source.upper() for scanner in scanners}
+    return scanners + [
+        SimpleNamespace(source=source, name=name)
+        for source, name in known.items()
+        if source not in online
+    ]
 
 
 def use_rooms(names: dict[str, str], areas: dict[str, str]) -> dict[str, str]:
@@ -128,6 +141,7 @@ class Status:
     last_delivery: datetime | None = None
     reporting: tuple[str, ...] = ()
     silent: tuple[str, ...] = ()
+    heard: dict[str, int] = field(default_factory=dict)
 
 
 class Relay:
@@ -151,6 +165,11 @@ class Relay:
         self.last_error: str | None = None
         self.listeners: list[str] = []
         self.reporting: list[str] = []
+        # Scanner source -> name, and how many devices it heard recently
+        self.names: dict[str, str] = {}
+        self.heard: dict[str, int] = {}
+        self._heard_shown = 0.0
+        self.paused: bool = options.get(CONF_PAUSED, False)
         self.bluewatch_version = bluewatch_version
         self.last_delivery: datetime | None = None
         self.status = Status()
@@ -172,9 +191,20 @@ class Relay:
             and shown.connected
             and last
             and shown.last_delivery
-            and (last - shown.last_delivery).total_seconds() < SHOW_DELIVERY_EVERY_SECONDS
+            and (last - shown.last_delivery).total_seconds() < SHOW_ROUTINE_EVERY_SECONDS
         ):
             last = shown.last_delivery
+        # A count changes all the time. Show it now and then, but at once if a proxy
+        # appears, goes silent or comes back.
+        mono = time.monotonic()
+        heard = self.heard
+        if (
+            {s: bool(n) for s, n in heard.items()} == {s: bool(n) for s, n in shown.heard.items()}
+            and mono - self._heard_shown < SHOW_ROUTINE_EVERY_SECONDS
+        ):
+            heard = shown.heard
+        else:
+            self._heard_shown = mono
         status = replace(
             shown,
             connected=connected,
@@ -182,6 +212,7 @@ class Relay:
             last_delivery=last,
             reporting=tuple(self.reporting),
             silent=tuple(name for name in self.listeners if name not in self.reporting),
+            heard=heard,
         )
         if status != shown:
             self.status = status
@@ -189,21 +220,41 @@ class Relay:
                 update()
 
     @callback
+    def pause(self, paused: bool) -> None:
+        """Stop or resume sending. What was heard in between is never sent."""
+        self._drop()
+        self.paused = paused
+
+    @callback
+    def _drop(self) -> None:
+        """Treat everything heard until now as delivered."""
+        for key, at, _ in self.collect():
+            self._delivered[key] = at
+
+    @callback
     def collect(self) -> list[tuple[tuple[str, str], float, dict[str, Any]]]:
         """Everything heard since the last delivery, for each scanner."""
         mono, wall = time.monotonic(), time.time()
         scanners = bluetooth.async_current_scanners(self.hass)
-        names = listener_names(scanners)
+        everyone = with_offline(scanners, proxy_names(self.hass))
+        names = listener_names(everyone)
         if self._room_names:
             names = use_rooms(names, proxy_areas(self.hass))
         # Named before any are left out, so a choice never renames the others.
         scanners = [s for s in scanners if s.source not in self._skip_proxies]
-        self.listeners = sorted(names[s.source] for s in scanners)
+        self.names = {
+            s.source: names[s.source] for s in everyone if s.source not in self._skip_proxies
+        }
+        self.listeners = sorted(self.names.values())
+        self.heard = dict.fromkeys(self.names, 0)
         found = []
         reporting = []
         for scanner in scanners:
             heard_at = scanner.discovered_device_timestamps
-            if heard_at and mono - max(heard_at.values()) <= SILENT_AFTER_SECONDS:
+            self.heard[scanner.source] = sum(
+                mono - at <= SILENT_AFTER_SECONDS for at in heard_at.values()
+            )
+            if self.heard[scanner.source]:
                 reporting.append(names[scanner.source])
             for address, (device, adv) in scanner.discovered_devices_and_advertisement_data.items():
                 at = heard_at.get(address)
@@ -226,7 +277,12 @@ class Relay:
 
     async def send_once(self) -> None:
         """Deliver what is new. Undelivered observations stay for next time."""
-        for part in split_batch(self.collect()):
+        if self.paused:
+            self._drop()
+        # While paused, an empty post still shows that the connection works.
+        for part in split_batch([] if self.paused else self.collect()):
+            if self.paused and part:
+                break
             accepted, skipped = await self.client.heard([item for _, _, item in part])
             self.accepted += accepted
             self.skipped += skipped

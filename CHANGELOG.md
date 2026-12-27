@@ -3,6 +3,15 @@
 Each version's section becomes its release notes. A pull request that raises `version` in
 `manifest.json` adds its section here.
 
+## 1.4.0: alerts, counts and a pause switch
+
+- **Devices heard by each proxy:** a new entity for every proxy. Useful for placing proxies, and for spotting one that hears much less than it used to.
+- **A ready-made alert:** a blueprint tells you when BlueWatch stops receiving, or when a proxy goes silent or offline, and again when it is back. Import it from the README.
+- **A switch to pause sending:** turn off Sending on the device, for example from an automation while guests are staying. What is heard while it is off is never sent, also not later, and a restart doesn't turn it back on.
+- **Fixed:** a proxy that is completely offline now counts as silent. Before, it disappeared from the list.
+
+Nothing to set up again. Restart Home Assistant after updating.
+
 ## 1.3.0: name proxies by room
 
 **New option: name proxies by room.** BlueWatch then shows the area each proxy has in Home Assistant, such as Kitchen, in place of the proxy's name. Click the gear of the entry to turn it on. It is off by default.

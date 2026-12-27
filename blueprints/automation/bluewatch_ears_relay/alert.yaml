@@ -1,0 +1,138 @@
+blueprint:
+  name: "BlueWatch Ears Relay: alert"
+  description: >-
+    Tells you when BlueWatch stops receiving, or when a Bluetooth proxy goes silent or offline, and
+    again when it is back. Needs BlueWatch Ears Relay 1.4.0 or newer.
+  domain: automation
+  author: cremion
+  source_url: https://github.com/cremion/ha-bluewatch-ears-relay/blob/main/blueprints/automation/bluewatch_ears_relay/alert.yaml
+  input:
+    connection:
+      name: Connection
+      description: The relay's Connection entity.
+      selector:
+        entity:
+          filter:
+            integration: bluewatch_ears_relay
+            domain: binary_sensor
+    proxies:
+      name: Proxies to watch
+      description: The "Devices heard by ..." entity of each proxy. Leave empty to watch only the connection.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: bluewatch_ears_relay
+            domain: sensor
+    minutes:
+      name: Wait before telling
+      description: Shorter problems are ignored, such as a proxy or Home Assistant restarting.
+      default: 10
+      selector:
+        number:
+          min: 3
+          max: 240
+          unit_of_measurement: minutes
+    notify:
+      name: Send a notification to
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: notify
+    actions:
+      name: Also do this
+      description: >-
+        Optional, for notifications that are not in the list above. The variables title and message
+        hold the text.
+      default: []
+      selector:
+        action:
+
+mode: parallel
+max: 30
+
+variables:
+  connection: !input connection
+  minutes: !input minutes
+  notify: !input notify
+
+triggers:
+  - trigger: state
+    id: lost
+    entity_id: !input connection
+    to: ["off", "unavailable"]
+    for:
+      minutes: !input minutes
+  # Unavailable since before the start is no change of state, so ask once.
+  - trigger: homeassistant
+    id: started
+    event: start
+  - trigger: state
+    id: back
+    entity_id: !input connection
+    to: "on"
+  - trigger: numeric_state
+    id: silent
+    entity_id: !input proxies
+    below: 1
+    for:
+      minutes: !input minutes
+  - trigger: numeric_state
+    id: heard
+    entity_id: !input proxies
+    above: 0
+
+conditions:
+  # Only tell about a recovery if the problem lasted long enough to be told about.
+  - condition: template
+    value_template: >-
+      {% if trigger.id == 'started' %}
+        {{ is_state(connection, 'unavailable') }}
+      {% elif trigger.id in ['back', 'heard'] %}
+        {{ trigger.from_state is not none
+           and trigger.from_state.state in (['0'] if trigger.id == 'heard' else ['off', 'unavailable'])
+           and (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds()
+               >= minutes * 60 }}
+      {% else %}
+        true
+      {% endif %}
+
+actions:
+  - if: "{{ trigger.id == 'started' }}"
+    then:
+      - delay:
+          minutes: !input minutes
+      - condition: template
+        value_template: "{{ is_state(connection, 'unavailable') }}"
+  - variables:
+      what: >-
+        {{ (state_attr(trigger.entity_id, 'friendly_name') or trigger.entity_id).split('Devices heard by ') | last
+           if trigger.id in ['silent', 'heard'] else '' }}
+      title: >-
+        {{ {'lost': 'BlueWatch is not receiving', 'started': 'BlueWatch is not receiving',
+            'back': 'BlueWatch is receiving again', 'silent': 'Bluetooth proxy is silent',
+            'heard': 'Bluetooth proxy is back'}[trigger.id] }}
+      message: >-
+        {% if trigger.id in ['lost', 'started'] %}
+          No delivery for {{ minutes | int }} minutes. {{ state_attr(connection, 'problem') or '' }}
+        {% elif trigger.id == 'back' %}
+          Deliveries work again.
+        {% elif trigger.id == 'silent' %}
+          {{ what }} has heard nothing for {{ minutes | int }} minutes.
+        {% else %}
+          {{ what }} is hearing devices again.
+        {% endif %}
+  - if: "{{ notify | length > 0 }}"
+    then:
+      - action: notify.send_message
+        continue_on_error: true
+        target:
+          entity_id: "{{ notify }}"
+        data:
+          title: "{{ title }}"
+          message: "{{ message | trim }}"
+  - choose: []
+    default: !input actions

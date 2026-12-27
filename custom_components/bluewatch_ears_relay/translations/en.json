@@ -85,6 +85,15 @@
             "name": "Silent"
           }
         }
+      },
+      "devices_heard": {
+        "name": "Devices heard by {proxy}",
+        "unit_of_measurement": "devices"
+      }
+    },
+    "switch": {
+      "sending": {
+        "name": "Sending"
       }
     }
   },
