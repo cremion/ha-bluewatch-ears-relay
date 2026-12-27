@@ -89,19 +89,38 @@ class BlueWatchEarsRelayFlow(ConfigFlow, domain=DOMAIN):
     async def _change(self, step: str, entry: Any, user_input: Any) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors, data, info = await self._check(user_input[CONF_URL], user_input[CONF_TOKEN])
+            token = user_input.get(CONF_TOKEN, "").strip()
+            if not token and step == "reconfigure":
+                token = entry.data[CONF_TOKEN]
+            errors, data, info = await self._check(user_input[CONF_URL], token)
             if not errors:
                 unique_id = f"{data[CONF_URL]}#{info['ear']['id']}"
                 other = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id)
                 if other and other.entry_id != entry.entry_id:
                     return self.async_abort(reason="already_configured")
                 return self.async_update_reload_and_abort(entry, unique_id=unique_id, data=data)
-        return self._form(step, (user_input or entry.data).get(CONF_URL), errors)
+        return self._form(
+            step,
+            (user_input or entry.data).get(CONF_URL),
+            errors,
+            typed_token=(user_input or {}).get(CONF_TOKEN),
+            token_optional=step == "reconfigure",
+        )
 
-    def _form(self, step: str, url: str | None, errors: dict[str, str]) -> ConfigFlowResult:
+    def _form(
+        self,
+        step: str,
+        url: str | None,
+        errors: dict[str, str],
+        typed_token: str | None = None,
+        token_optional: bool = False,
+    ) -> ConfigFlowResult:
         url_key = vol.Required(CONF_URL, default=url) if url else vol.Required(CONF_URL)
+        # Keep a token that was just typed: left empty, the saved one would be used.
+        keep = {"suggested_value": typed_token} if typed_token else None
+        token_key = (vol.Optional if token_optional else vol.Required)(CONF_TOKEN, description=keep)
         return self.async_show_form(
             step_id=step,
-            data_schema=vol.Schema({url_key: str, vol.Required(CONF_TOKEN): TOKEN_FIELD}),
+            data_schema=vol.Schema({url_key: str, token_key: TOKEN_FIELD}),
             errors=errors,
         )

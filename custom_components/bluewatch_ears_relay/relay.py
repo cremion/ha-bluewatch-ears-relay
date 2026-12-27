@@ -13,14 +13,18 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
-from .api import EarAuthError, EarClient, EarError
+from .api import EarAuthError, EarClient, EarError, EarPausedError
 from .const import (
+    FAILURES_BEFORE_DISCONNECTED,
     MAX_AGE_SECONDS,
     MAX_BYTES_PER_POST,
     MAX_ITEMS_PER_POST,
@@ -30,6 +34,8 @@ from .const import (
     MAX_RETRY_DELAY,
     MAX_UUIDS,
     SEND_INTERVAL,
+    SHOW_DELIVERY_EVERY_SECONDS,
+    SILENT_AFTER_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,10 +96,22 @@ def split_batch(found: list[Any]) -> list[list[Any]]:
     return parts
 
 
+@dataclass(frozen=True)
+class Status:
+    """What the entities show. Changes only when there is something new to show."""
+
+    connected: bool = True  # setup has just checked the connection
+    problem: str | None = None
+    last_delivery: datetime | None = None
+    reporting: tuple[str, ...] = ()
+    silent: tuple[str, ...] = ()
+
+
 class Relay:
     """Sends new observations every few seconds."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: EarClient) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: EarClient,
+                 bluewatch_version: str | None = None) -> None:
         self.hass = hass
         self.entry = entry
         self.client = client
@@ -103,6 +121,43 @@ class Relay:
         self.failures = 0
         self.last_error: str | None = None
         self.listeners: list[str] = []
+        self.reporting: list[str] = []
+        self.bluewatch_version = bluewatch_version
+        self.last_delivery: datetime | None = None
+        self.status = Status()
+        self._subscribers: list[Callable[[], None]] = []
+
+    @callback
+    def subscribe(self, update: Callable[[], None]) -> Callable[[], None]:
+        """Call `update` when the status changes. Returns how to stop."""
+        self._subscribers.append(update)
+        return lambda: self._subscribers.remove(update)
+
+    @callback
+    def _show(self, connected: bool) -> None:
+        """Publish the status, if it differs from what is shown."""
+        shown = self.status
+        last = self.last_delivery
+        if (
+            connected
+            and shown.connected
+            and last
+            and shown.last_delivery
+            and (last - shown.last_delivery).total_seconds() < SHOW_DELIVERY_EVERY_SECONDS
+        ):
+            last = shown.last_delivery
+        status = replace(
+            shown,
+            connected=connected,
+            problem=None if connected else self.last_error,
+            last_delivery=last,
+            reporting=tuple(self.reporting),
+            silent=tuple(name for name in self.listeners if name not in self.reporting),
+        )
+        if status != shown:
+            self.status = status
+            for update in list(self._subscribers):
+                update()
 
     @callback
     def collect(self) -> list[tuple[tuple[str, str], float, dict[str, Any]]]:
@@ -112,8 +167,11 @@ class Relay:
         names = listener_names(scanners)
         self.listeners = sorted(names.values())
         found = []
+        reporting = []
         for scanner in scanners:
             heard_at = scanner.discovered_device_timestamps
+            if heard_at and mono - max(heard_at.values()) <= SILENT_AFTER_SECONDS:
+                reporting.append(names[scanner.source])
             for address, (device, adv) in scanner.discovered_devices_and_advertisement_data.items():
                 at = heard_at.get(address)
                 if at is None or mono - at > MAX_AGE_SECONDS or adv.rssi <= -127:
@@ -125,6 +183,7 @@ class Relay:
                 found.append(
                     (key, at, build_item(address, device.name, adv, names[scanner.source], wall - age))
                 )
+        self.reporting = sorted(reporting)
         self._delivered = {
             k: at for k, at in self._delivered.items() if mono - at <= MAX_AGE_SECONDS
         }
@@ -136,6 +195,7 @@ class Relay:
             self.accepted += await self.client.heard([item for _, _, item in part])
             for key, at, _ in part:
                 self._delivered[key] = at
+            self.last_delivery = datetime.now(UTC)
 
     def _close_reauth(self) -> None:
         """The token works again, so stop asking for a new one."""
@@ -146,11 +206,13 @@ class Relay:
         """Loop until the entry is unloaded."""
         refused = False
         while True:
+            certain = False  # an answer that a retry alone will not change
             try:
                 await self.send_once()
             except EarAuthError as err:
                 # Ask for a new token, but keep trying: the refusal may pass, and
                 # BlueWatch never shows the old token again.
+                certain = True
                 self.failures += 1
                 self.last_error = str(err)
                 if not refused:
@@ -158,6 +220,7 @@ class Relay:
                     _LOGGER.error("BlueWatch refused the ear token: %s", err)
                     self.entry.async_start_reauth(self.hass)
             except EarError as err:
+                certain = isinstance(err, EarPausedError)
                 self.failures += 1
                 self.last_error = str(err)
                 if self.failures == 1:
@@ -175,6 +238,7 @@ class Relay:
                     self._close_reauth()
                 self.failures = 0
                 self.last_error = None
+            self._show(not certain and self.failures < FAILURES_BEFORE_DISCONNECTED)
             await asyncio.sleep(
                 min(MAX_RETRY_DELAY, SEND_INTERVAL * 2 ** min(self.failures, 4))
             )

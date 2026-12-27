@@ -169,6 +169,30 @@ many = types.SimpleNamespace(rssi=-50, local_name=None, tx_power=None, service_u
 kept = list(relay.build_item(TAG, None, many, "x", 0)["m"])
 check("the newest manufacturer data is kept", kept == [str(n) for n in range(4, 12)], str(kept))
 
+# ---- what the entities show ----
+quiet = Scanner("AA:00:00:00:00:07", "proxy-quiet")
+quiet.hear(TAG, ago=const.SILENT_AFTER_SECONDS + 5)
+SCANNERS[:] = [kitchen, quiet, Scanner("AA:00:00:00:00:08", "proxy-empty")]
+kitchen.hear(TAG)
+r = relay.Relay(None, None, Client())
+shown = []
+stop = r.subscribe(lambda: shown.append(r.status))
+asyncio.run(r.send_once())
+r._show(True)
+check("silent proxies are told apart", r.status.reporting == ("proxy-kitchen",)
+      and r.status.silent == ("proxy-empty", "proxy-quiet"), str(r.status))
+first = r.status.last_delivery
+asyncio.run(r.send_once())
+r._show(True)
+check("a routine delivery is not a new state", len(shown) == 1 and r.status.last_delivery == first)
+r.last_error = "down"
+r._show(False)
+check("a lost connection shows the exact last delivery and why", len(shown) == 2
+      and r.status.last_delivery == r.last_delivery > first and r.status.problem == "down")
+stop()
+r._show(True)
+check("no updates after unsubscribing", len(shown) == 2 and r.status.problem is None)
+
 # ---- setup screen texts ----
 flow = (COMP / "config_flow.py").read_text(encoding="utf-8")
 texts = json.loads((COMP / "translations/en.json").read_text(encoding="utf-8"))["config"]
@@ -177,6 +201,10 @@ check("every error has a text", bool(errors) and errors <= set(texts["error"]), 
 steps = {"user", "reconfigure", "reauth_confirm"}
 check("every step has texts for both fields", set(texts["step"]) == steps
       and all(set(s["data"]) == {"url", "token"} for s in texts["step"].values()))
+entities = json.loads((COMP / "translations/en.json").read_text(encoding="utf-8"))["entity"]
+used = {p: set(re.findall(r'\(entry, "(\w+)"\)', (COMP / f"{p}.py").read_text(encoding="utf-8")))
+        for p in ("binary_sensor", "sensor")}
+check("every entity has a name", used == {p: set(e) for p, e in entities.items()}, str(used))
 
 print(f"failures: {failures}")
 sys.exit(1 if failures else 0)

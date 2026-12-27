@@ -1,0 +1,8 @@
+{
+  "entity": {
+    "sensor": {
+      "last_delivery": { "default": "mdi:clock-check-outline" },
+      "listeners_reporting": { "default": "mdi:ear-hearing" }
+    }
+  }
+}
