@@ -7,7 +7,7 @@ from homeassistant.const import CONF_URL
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import DOMAIN
+from .const import DOMAIN, EARS_PAGE
 
 
 class RelayEntity(Entity):
@@ -27,7 +27,7 @@ class RelayEntity(Entity):
             manufacturer="BlueWatch",
             model="Ear",
             sw_version=self.relay.bluewatch_version,
-            configuration_url=entry.data[CONF_URL],
+            configuration_url=entry.data[CONF_URL] + EARS_PAGE,
         )
 
     async def async_added_to_hass(self) -> None:

@@ -170,7 +170,7 @@ async def test_device_and_entities(hass, bluewatch):
     assert await hass.config_entries.async_setup(entry.entry_id)
     await until(lambda: state_of(hass, entry, "last_delivery").state != "unknown")
     device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    assert [(d.configuration_url, d.sw_version) for d in device] == [(bluewatch.url, "2.1.1")]
+    assert [(d.configuration_url, d.sw_version) for d in device] == [(f"{bluewatch.url}/ears", "2.1.1")]
     assert state_of(hass, entry, "connected").state == "on"
     assert state_of(hass, entry, "listeners_reporting").state == "0"
     assert await hass.config_entries.async_unload(entry.entry_id)
