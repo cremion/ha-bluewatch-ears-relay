@@ -9,18 +9,20 @@ started or changed.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
 from typing import Any
 
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
 from .api import EarAuthError, EarClient, EarError
 from .const import (
     MAX_AGE_SECONDS,
+    MAX_BYTES_PER_POST,
     MAX_ITEMS_PER_POST,
     MAX_LISTENER_LEN,
     MAX_MAP_ENTRIES,
@@ -37,10 +39,11 @@ _MAC_SUFFIX = re.compile(r"\s*\((?:[0-9A-F]{2}:){5}[0-9A-F]{2}\)$", re.IGNORECAS
 def listener_names(scanners: list[Any]) -> dict[str, str]:
     """Scanner source -> short readable name, unique among the scanners."""
     short = {s.source: _MAC_SUFFIX.sub("", s.name).strip() or s.source for s in scanners}
-    used = list(short.values())
+    # Compare them as they are sent: long names can differ only past the limit.
+    used = [name[:MAX_LISTENER_LEN] for name in short.values()]
     return {
         source: name[:MAX_LISTENER_LEN]
-        if used.count(name) == 1
+        if used.count(name[:MAX_LISTENER_LEN]) == 1
         else f"{name[: MAX_LISTENER_LEN - 6]} {source[-5:]}"
         for source, name in short.items()
     }
@@ -54,18 +57,37 @@ def build_item(address: str, name: str | None, adv: Any, listener: str, at: floa
         item["name"] = name[:MAX_NAME_LEN]
     if adv.tx_power is not None and adv.tx_power != -127:
         item["tx"] = adv.tx_power
+    # Home Assistant adds newly seen entries at the end and keeps the old ones,
+    # so the last entries are the current ones.
     if adv.manufacturer_data:
         item["m"] = {
             str(k): bytes(v).hex()
-            for k, v in list(adv.manufacturer_data.items())[:MAX_MAP_ENTRIES]
+            for k, v in list(adv.manufacturer_data.items())[-MAX_MAP_ENTRIES:]
         }
     if adv.service_uuids:
         item["u"] = list(adv.service_uuids)[:MAX_UUIDS]
     if adv.service_data:
         item["s"] = {
-            k: bytes(v).hex() for k, v in list(adv.service_data.items())[:MAX_MAP_ENTRIES]
+            k: bytes(v).hex() for k, v in list(adv.service_data.items())[-MAX_MAP_ENTRIES:]
         }
     return item
+
+
+def split_batch(found: list[Any]) -> list[list[Any]]:
+    """Parts that stay within BlueWatch's limits. Always at least one part:
+    an empty post still tells BlueWatch that this ear is alive."""
+    parts: list[list[Any]] = [[]]
+    size = 0
+    for entry in found:
+        length = len(json.dumps(entry[2])) + 2
+        if parts[-1] and (
+            len(parts[-1]) >= MAX_ITEMS_PER_POST or size + length > MAX_BYTES_PER_POST
+        ):
+            parts.append([])
+            size = 0
+        parts[-1].append(entry)
+        size += length
+    return parts
 
 
 class Relay:
@@ -110,24 +132,31 @@ class Relay:
 
     async def send_once(self) -> None:
         """Deliver what is new. Undelivered observations stay for next time."""
-        found = self.collect()
-        # An empty post still tells BlueWatch that this ear is alive.
-        for start in range(0, max(len(found), 1), MAX_ITEMS_PER_POST):
-            part = found[start : start + MAX_ITEMS_PER_POST]
+        for part in split_batch(self.collect()):
             self.accepted += await self.client.heard([item for _, _, item in part])
             for key, at, _ in part:
                 self._delivered[key] = at
 
+    def _close_reauth(self) -> None:
+        """The token works again, so stop asking for a new one."""
+        for flow in self.entry.async_get_active_flows(self.hass, {SOURCE_REAUTH}):
+            self.hass.config_entries.flow.async_abort(flow["flow_id"])
+
     async def run(self) -> None:
         """Loop until the entry is unloaded."""
+        refused = False
         while True:
             try:
                 await self.send_once()
             except EarAuthError as err:
+                # Ask for a new token, but keep trying: the refusal may pass, and
+                # BlueWatch never shows the old token again.
+                self.failures += 1
                 self.last_error = str(err)
-                _LOGGER.error("BlueWatch refused the ear token: %s", err)
-                self.entry.async_start_reauth(self.hass)
-                return
+                if not refused:
+                    refused = True
+                    _LOGGER.error("BlueWatch refused the ear token: %s", err)
+                    self.entry.async_start_reauth(self.hass)
             except EarError as err:
                 self.failures += 1
                 self.last_error = str(err)
@@ -141,6 +170,9 @@ class Relay:
             else:
                 if self.failures:
                     _LOGGER.warning("Delivery to BlueWatch works again")
+                if refused:
+                    refused = False
+                    self._close_reauth()
                 self.failures = 0
                 self.last_error = None
             await asyncio.sleep(

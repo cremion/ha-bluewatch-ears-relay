@@ -42,6 +42,8 @@ class BlueWatchEarsRelayFlow(ConfigFlow, domain=DOMAIN):
         except ValueError:
             return {CONF_URL: "invalid_url"}, {}, {}
         token = token.strip()
+        if not (token.isascii() and token.isprintable()) or " " in token:
+            return {CONF_TOKEN: "invalid_auth"}, {}, {}
         client = EarClient(async_get_clientsession(self.hass), url, token)
         try:
             info = await client.hello()
@@ -89,9 +91,11 @@ class BlueWatchEarsRelayFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             errors, data, info = await self._check(user_input[CONF_URL], user_input[CONF_TOKEN])
             if not errors:
-                return self.async_update_reload_and_abort(
-                    entry, unique_id=f"{data[CONF_URL]}#{info['ear']['id']}", data=data
-                )
+                unique_id = f"{data[CONF_URL]}#{info['ear']['id']}"
+                other = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id)
+                if other and other.entry_id != entry.entry_id:
+                    return self.async_abort(reason="already_configured")
+                return self.async_update_reload_and_abort(entry, unique_id=unique_id, data=data)
         return self._form(step, (user_input or entry.data).get(CONF_URL), errors)
 
     def _form(self, step: str, url: str | None, errors: dict[str, str]) -> ConfigFlowResult:

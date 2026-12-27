@@ -58,6 +58,11 @@ Report problems in [Issues](https://github.com/cremion/ha-bluewatch-ears-relay/i
 
 It must print `failures: 0`. It needs only Python, not Home Assistant.
 
+The tests in `tests/ha` run the relay inside a real Home Assistant (Python 3.14):
+
+    pip install -r tests/ha/requirements.txt
+    python3 -m pytest tests/ha
+
 ## License
 
 [MIT](LICENSE)
