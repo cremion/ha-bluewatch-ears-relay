@@ -57,6 +57,8 @@ module("homeassistant.components", bluetooth=bt).__path__ = []
 module("homeassistant.config_entries", ConfigEntry=Any_, SOURCE_REAUTH="reauth")
 module("homeassistant.core", HomeAssistant=Any_, callback=lambda f: f)
 ClientError = type("ClientError", (Exception,), {})
+module("homeassistant.helpers").__path__ = []
+module("homeassistant.helpers.storage", Store=Any_)
 module("aiohttp", ClientError=ClientError,
        ClientConnectorCertificateError=type("ClientConnectorCertificateError", (ClientError,), {}),
        ClientSession=Any_, ClientTimeout=Any_)
@@ -64,7 +66,9 @@ module("yarl", URL=Any_)
 module("relaypkg").__path__ = [str(COMP)]
 AREAS = {}
 KNOWN = {}
-module("relaypkg.rooms", proxy_areas=lambda hass: dict(AREAS), proxy_names=lambda hass: dict(KNOWN))
+NAMES = {}
+module("relaypkg.rooms", proxy_areas=lambda hass: dict(AREAS), proxy_names=lambda hass: dict(KNOWN),
+       device_names=lambda hass: dict(NAMES))
 
 
 def load(name):
@@ -298,6 +302,77 @@ hall.hear(TAG, -45)
 asyncio.run(relay.Relay(None, types.SimpleNamespace(options={"paused": True}), client).send_once())
 check("a restart does not resume", client.posts == [[]])
 KNOWN.clear()
+
+# ---- names from Home Assistant ----
+class Disk:
+    saved = None
+
+    async def async_save(self, data):
+        self.saved = list(data)
+
+
+def named_relay(client, features, named=(), **options):
+    disk = Disk()
+    info = {"bluewatch": "x", **({"features": features} if features is not None else {})}
+    return relay.Relay(None, types.SimpleNamespace(options=options), client, info, disk, named), disk
+
+
+def labels(r, client):
+    """What the next delivery says about names: {address: label}."""
+    hall.hear(TAG)
+    hall.hear(OTHER)
+    client.posts.clear()
+    asyncio.run(r.send_once())
+    return {i["mac"]: i["label"] for part in client.posts for i in part if "label" in i}
+
+
+NAMES[TAG] = "Garage sensor " + "x" * 80
+client = Client()
+for features in (None, [], ["other"], "label", {"label": 1}):
+    r, disk = named_relay(client, features, device_names=True)
+    check(f"no names for a BlueWatch that says {features!r}", labels(r, client) == {} and disk.saved is None)
+r, disk = named_relay(client, ["label"])
+check("option off: no names", labels(r, client) == {} and disk.saved is None)
+r, disk = named_relay(client, ["other", "label"], device_names=True)
+got = labels(r, client)
+check("a name is sent for the devices that have one", set(got) == {TAG}
+      and got[TAG].startswith("Garage sensor") and len(got[TAG]) == const.MAX_NAME_LEN, str(got))
+check("and noted", disk.saved == [TAG], str(disk.saved))
+NAMES.clear()
+client.fail = True
+try:
+    labels(r, client)
+except api.EarError:
+    pass
+client.fail = False
+check("a lost name is cleared, also after a failed delivery", disk.saved == [TAG] and labels(r, client) == {TAG: ""})
+check("once", disk.saved == [] and labels(r, client) == {})
+NAMES[TAG] = "Garage sensor"
+r, disk = named_relay(client, ["label"], named=[TAG, "C0:DE:00:00:00:77"])
+check("option turned off: names are cleared when a device is heard", labels(r, client) == {TAG: ""}
+      and disk.saved == ["C0:DE:00:00:00:77"], str(disk.saved))
+r, disk = named_relay(client, ["label"], device_names=True, skip_devices=[TAG])
+check("a device that is left out has no name sent", labels(r, client) == {})
+r, disk = named_relay(client, ["label"], device_names=True, paused=True)
+check("nothing while paused", labels(r, client) == {} and client.posts == [[]])
+
+
+async def hello():
+    asked.append(1)
+    return {"bluewatch": "y", "features": ["label"]}
+
+
+asked = []
+client.hello = hello
+r, disk = named_relay(client, None, device_names=True)
+first = labels(r, client)
+r._asked -= const.ASK_AGAIN_SECONDS + 1
+check("a BlueWatch that is updated later gets names", first == {} and labels(r, client) == {TAG: "Garage sensor"}
+      and labels(r, client) and len(asked) == 1 and r.bluewatch_version == "y")
+r, disk = named_relay(client, None)
+r._asked -= const.ASK_AGAIN_SECONDS + 1
+check("without the option it isn't asked again", labels(r, client) == {} and len(asked) == 1)
+NAMES.clear()
 
 # ---- setup screen texts ----
 flow = (COMP / "config_flow.py").read_text(encoding="utf-8")

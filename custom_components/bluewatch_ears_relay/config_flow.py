@@ -43,6 +43,7 @@ from .api import (
     without_path,
 )
 from .const import (
+    CONF_DEVICE_NAMES,
     CONF_MIN_RSSI,
     CONF_PAUSED,
     CONF_ROOM_NAMES,
@@ -203,7 +204,7 @@ class BlueWatchEarsRelayFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ChooseWhatIsSent(OptionsFlowWithReload):
-    """Name proxies by room, and leave out proxies, devices or weak signals."""
+    """Names for proxies and devices, and leave out proxies, devices or weak signals."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The only screen."""
@@ -216,6 +217,7 @@ class ChooseWhatIsSent(OptionsFlowWithReload):
                     CONF_SKIP_PROXIES: user_input.get(CONF_SKIP_PROXIES, []),
                     CONF_SKIP_DEVICES: devices,
                     CONF_ROOM_NAMES: user_input.get(CONF_ROOM_NAMES, False),
+                    CONF_DEVICE_NAMES: user_input.get(CONF_DEVICE_NAMES, False),
                 }
                 if user_input.get(CONF_MIN_RSSI) is not None:
                     options[CONF_MIN_RSSI] = int(user_input[CONF_MIN_RSSI])
@@ -241,6 +243,9 @@ class ChooseWhatIsSent(OptionsFlowWithReload):
                 {
                     vol.Required(
                         CONF_ROOM_NAMES, default=current.get(CONF_ROOM_NAMES, False)
+                    ): BooleanSelector(),
+                    vol.Required(
+                        CONF_DEVICE_NAMES, default=current.get(CONF_DEVICE_NAMES, False)
                     ): BooleanSelector(),
                     vol.Optional(
                         CONF_SKIP_PROXIES, default=list(current.get(CONF_SKIP_PROXIES, []))

@@ -78,6 +78,19 @@ Assistant, such as *Kitchen*, in place of the proxy's name.
 - BlueWatch treats the new names as new listeners. History stays under the old names, and calibration
   under **Config > Ears** has to be entered again. The same happens if you rename an area later
 
+## Send device names
+
+In the same screen, **Send device names** makes BlueWatch show what a device is called in Home
+Assistant, such as *Garage temperature sensor*. It is off by default.
+
+- This needs a BlueWatch that supports it. With any other, the option does nothing. The diagnostics
+  show which one you have, under `bluewatch_takes_device_names`
+- It works for devices that Home Assistant has set up over Bluetooth, with an address that never
+  changes. Phones and many wearables change theirs regularly
+- Devices you leave out, proxies and adapters are never named, and nothing is sent while sending is paused
+- Turn it off and BlueWatch forgets each name the next time it hears that device. Do this before
+  you remove the integration, if you don't want the names to stay in BlueWatch
+
 ## The device in Home Assistant
 
 The connection is a device with a link that opens BlueWatch's Ears page, and these entities:

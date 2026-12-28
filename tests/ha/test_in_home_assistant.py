@@ -8,6 +8,7 @@ No Bluetooth hardware is needed: the list of scanners is empty.
 
 import asyncio
 import ssl
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -32,6 +33,8 @@ class BlueWatch:
         self.ears = {"bwear_a": 1, "bwear_b": 2}
         self.status = None
         self.delivered = 0
+        self.features = None
+        self.items = []
 
     def _refusal(self, request):
         if self.status:
@@ -44,12 +47,14 @@ class BlueWatch:
         ear = self.ears.get(request.headers.get("Authorization", "")[7:])
         return self._refusal(request) or web.json_response(
             {"bluewatch": "2.1.1", "protocol": 1, "ear": {"id": ear, "name": f"Ear {ear}"}}
+            | ({"features": self.features} if self.features else {})
         )
 
     async def heard(self, request):
         if refusal := self._refusal(request):
             return refusal
         self.delivered += 1
+        self.items += (await request.json())["heard"]
         return web.json_response({"taken": 0, "skipped": 1})
 
 
@@ -319,7 +324,7 @@ async def test_options(hass, bluewatch):
         assert result["type"] == "create_entry"
         assert dict(entry.options) == {
             "skip_proxies": [proxy.source], "skip_devices": ["C0:DE:00:00:00:01"], "min_rssi": -85,
-            "room_names": False,
+            "room_names": False, "device_names": False,
         }
         await until(lambda: entry.state is ConfigEntryState.LOADED and entry.runtime_data is not first)
         await until(lambda: entry.runtime_data.last_delivery)
@@ -331,6 +336,7 @@ async def test_options(hass, bluewatch):
     )
     assert dict(entry.options) == {
         "skip_proxies": [proxy.source], "skip_devices": [], "room_names": False,
+        "device_names": False,
     }
 
 
@@ -389,6 +395,71 @@ async def test_room_names(hass, bluewatch):
         # The board was moved. The scanner still has the old area.
         devices.async_update_device(board.id, area_id=attic.id)
         await until(lambda: entry.runtime_data.listeners == ["Attic"])
+
+
+@pytest.mark.parametrize("features", [None, ["label"]])
+async def test_device_names(hass, bluewatch, hass_storage, features):
+    """Names from the device registry go to a BlueWatch that takes them, and are cleared again."""
+    bluewatch.features = features
+    source, sensor, plain = "AA:00:00:00:00:01", "C0:DE:00:00:00:01", "C0:DE:00:00:00:02"
+    add_proxy(hass, source, "proxy-hall")
+    other = MockConfigEntry(domain="switchbot")
+    other.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=other.entry_id, name="Meter 0001",
+        connections={(dr.CONNECTION_BLUETOOTH, sensor.lower())},
+    )
+    devices.async_get_or_create(     # not over Bluetooth: no business of ours
+        config_entry_id=other.entry_id, name="Router", connections={(dr.CONNECTION_NETWORK_MAC, plain)}
+    )
+
+    def heard():
+        """Everything heard just now, the proxy itself included."""
+        at = time.monotonic()
+        adv = SimpleNamespace(rssi=-60, local_name="WoSensorTH", tx_power=None, manufacturer_data={},
+                              service_uuids=[], service_data={})
+        macs = (sensor, plain, source)
+        return [SimpleNamespace(
+            source=source, name=f"proxy-hall ({source})", discovered_device_timestamps=dict.fromkeys(macs, at),
+            discovered_devices_and_advertisement_data={m: (SimpleNamespace(name=None), adv) for m in macs},
+        )]
+
+    async def sent():
+        """{address: label} in the deliveries that start from now on."""
+        start = bluewatch.delivered
+        await until(lambda: bluewatch.delivered > start + 1)
+        bluewatch.items.clear()
+        start = bluewatch.delivered
+        await until(lambda: bluewatch.delivered > start + 1)
+        assert {i["mac"] for i in bluewatch.items} == {sensor, plain, source}
+        assert {i["name"] for i in bluewatch.items} == {"WoSensorTH"}
+        return {i["mac"]: i["label"] for i in bluewatch.items if "label" in i}
+
+    async def option(on):
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        first = entry.runtime_data
+        await hass.config_entries.options.async_configure(form["flow_id"], {"device_names": on})
+        await until(lambda: entry.state is ConfigEntryState.LOADED and entry.runtime_data is not first)
+
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    with patch.object(relay.bluetooth, "async_current_scanners", side_effect=lambda hass: heard()):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert await sent() == {}
+        await option(on=True)
+        assert await sent() == ({sensor: "Meter 0001"} if features else {})
+        devices.async_update_device(device.id, name_by_user=" Garage  sensor ")
+        assert await sent() == ({sensor: "Garage sensor"} if features else {})
+        bluewatch.items.clear()
+        await option(on=False)
+        await until(lambda: len(bluewatch.items) > 6)
+        cleared = [i["mac"] for i in bluewatch.items if i.get("label") == ""]
+        assert cleared == ([sensor] if features else [])
+        assert await sent() == {}
+    key = f"{DOMAIN}.{entry.entry_id}"
+    assert (key in hass_storage) == bool(features)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    assert key not in hass_storage
 
 
 def add_proxy(hass, source, name):
