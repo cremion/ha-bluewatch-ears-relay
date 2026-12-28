@@ -94,6 +94,7 @@ try:
     check("the changelog has notes for this version", bool(title and notes))
 except SystemExit as err:
     check("the changelog has notes for this version", False, str(err))
+check("manifest has a category (HACS warns without one)", bool(manifest.get("categories")))
 check("manifest depends on bluetooth", "bluetooth" in manifest["dependencies"])
 
 
