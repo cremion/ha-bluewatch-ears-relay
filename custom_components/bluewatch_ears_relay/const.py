@@ -10,6 +10,12 @@ CONF_MIN_RSSI = "min_rssi"
 # Option: call each proxy by its area in Home Assistant.
 CONF_ROOM_NAMES = "room_names"
 
+# Option: send the names devices have in Home Assistant, if BlueWatch can take them.
+CONF_DEVICE_NAMES = "device_names"
+FEATURE_NAMES = "label"         # what such a BlueWatch lists under "features" in hello
+ASK_AGAIN_SECONDS = 300         # it may have been updated since
+ASK_TIMEOUT = 5                 # someone is waiting for the options screen
+
 # Set by the switch, not on the options screen.
 CONF_PAUSED = "paused"
 
@@ -30,4 +36,4 @@ MAX_RETRY_DELAY = 60
 FAILURES_BEFORE_DISCONNECTED = 2    # one failed delivery is not worth an alert
 SILENT_AFTER_SECONDS = 120          # BlueWatch fades a listener after the same time
 SHOW_ROUTINE_EVERY_SECONDS = 300    # keeps Home Assistant's history small
-SOFTWARE = "ha-bluewatch-ears-relay 1.4.1"
+SOFTWARE = "ha-bluewatch-ears-relay 1.5.0"

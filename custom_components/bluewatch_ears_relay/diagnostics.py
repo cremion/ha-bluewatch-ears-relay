@@ -8,7 +8,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_URL
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_MIN_RSSI, CONF_ROOM_NAMES, CONF_SKIP_DEVICES, CONF_SKIP_PROXIES, SOFTWARE
+from .const import (
+    CONF_MIN_RSSI,
+    CONF_ROOM_NAMES,
+    CONF_SKIP_DEVICES,
+    CONF_SKIP_PROXIES,
+    SOFTWARE,
+)
 
 
 async def async_get_config_entry_diagnostics(
@@ -24,6 +30,8 @@ async def async_get_config_entry_diagnostics(
         "devices_heard": {name: relay.heard[source] for source, name in relay.names.items()},
         "paused": relay.paused,
         "room_names": entry.options.get(CONF_ROOM_NAMES, False),
+        "device_names": relay.send_names,
+        "bluewatch_takes_device_names": relay.takes_names,
         # Counts only: the addresses are nobody else's business.
         "not_sent": {
             "proxies": len(entry.options.get(CONF_SKIP_PROXIES, ())),

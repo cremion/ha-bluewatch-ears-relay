@@ -1,4 +1,5 @@
-"""What Home Assistant knows about the Bluetooth proxies, also while they are offline."""
+"""What Home Assistant knows about the Bluetooth proxies, also while they are offline,
+and what it calls the devices they hear."""
 
 from __future__ import annotations
 
@@ -48,4 +49,28 @@ def proxy_areas(hass: HomeAssistant) -> dict[str, str]:
         ) or dr.async_get_effective_area_id(hass, scanner)
         if area_id and (area := areas.async_get_area(area_id)):
             found[source] = area.name
+    return found
+
+
+@callback
+def device_names(hass: HomeAssistant) -> dict[str, str]:
+    """Bluetooth address -> name in Home Assistant, for everything but proxies and adapters."""
+    proxies = {source for source, _, _ in _scanners(hass)}
+    registry = dr.async_get(hass)
+    found: dict[str, str] = {}
+    # By entry: Home Assistant 2026.12 warns about looping over registry.devices.values().
+    for entry in hass.config_entries.async_entries():
+        for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+            name = " ".join((device.name_by_user or device.name or "").split())
+            if not name:
+                continue
+            for kind, address in device.connections:
+                address = address.upper()
+                if kind != dr.CONNECTION_BLUETOOTH or address in proxies:
+                    continue
+                if name.replace("-", ":").upper() == address:
+                    continue  # its address is no name
+                # Should two devices share an address, a name the user typed wins.
+                if device.name_by_user or address not in found:
+                    found[address] = name
     return found

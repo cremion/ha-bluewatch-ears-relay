@@ -3,6 +3,16 @@
 Each version's section becomes its release notes. A pull request that raises `version` in
 `manifest.json` adds its section here.
 
+## 1.5.0: device names
+
+**New option: send device names.** BlueWatch then shows what a device is called in Home Assistant, such as Garage temperature sensor. Click the gear of the entry to turn it on. It is off by default.
+
+- It needs a BlueWatch that supports it. With any other, the switch is greyed out, and everything works as before.
+- It works for devices that Home Assistant has set up over Bluetooth, with an address that never changes.
+- Turn it off and BlueWatch forgets each name the next time it hears that device.
+
+Nothing to set up again. Restart Home Assistant after updating.
+
 ## 1.4.1: one name for each proxy
 
 - **Fixed:** a proxy could appear under two names in Home Assistant, such as "BLE Proxy Front" and "ble-proxy-front", depending on whether it was online. It now always has the name that BlueWatch shows. Labels on the device page may change. Entity IDs, automations and what is sent to BlueWatch stay the same.

@@ -14,7 +14,7 @@ import logging
 import re
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -23,15 +23,20 @@ from typing import Any
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.storage import Store
 
 from .api import EarAuthError, EarClient, EarError, EarPausedError
 from .const import (
+    ASK_AGAIN_SECONDS,
+    ASK_TIMEOUT,
+    CONF_DEVICE_NAMES,
     CONF_MIN_RSSI,
     CONF_PAUSED,
     CONF_ROOM_NAMES,
     CONF_SKIP_DEVICES,
     CONF_SKIP_PROXIES,
     FAILURES_BEFORE_DISCONNECTED,
+    FEATURE_NAMES,
     MAX_AGE_SECONDS,
     MAX_BYTES_PER_POST,
     MAX_ITEMS_PER_POST,
@@ -44,7 +49,7 @@ from .const import (
     SHOW_ROUTINE_EVERY_SECONDS,
     SILENT_AFTER_SECONDS,
 )
-from .rooms import proxy_areas, proxy_names
+from .rooms import device_names, proxy_areas, proxy_names
 
 _LOGGER = logging.getLogger(__name__)
 _MAC_SUFFIX = re.compile(r"\s*\((?:[0-9A-F]{2}:){5}[0-9A-F]{2}\)$", re.IGNORECASE)
@@ -148,7 +153,8 @@ class Relay:
     """Sends new observations every few seconds."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: EarClient,
-                 bluewatch_version: str | None = None) -> None:
+                 info: dict[str, Any] | None = None, store: Store[list[str]] | None = None,
+                 named: Iterable[str] = ()) -> None:
         self.hass = hass
         self.entry = entry
         self.client = client
@@ -157,6 +163,11 @@ class Relay:
         self._skip_devices = frozenset(options.get(CONF_SKIP_DEVICES, ()))
         self._room_names: bool = options.get(CONF_ROOM_NAMES, False)
         self._min_rssi: float = options.get(CONF_MIN_RSSI, -126)  # -127 means no reading
+        self.send_names: bool = options.get(CONF_DEVICE_NAMES, False)
+        # Addresses BlueWatch may hold a name for. Kept on disk: they must be cleared
+        # once the option is off or a device has no name anymore.
+        self._named = set(named)
+        self._store = store
         # (scanner source, address) -> time of the last delivered observation
         self._delivered: dict[tuple[str, str], float] = {}
         self.accepted = 0
@@ -170,10 +181,47 @@ class Relay:
         self.heard: dict[str, int] = {}
         self._heard_shown = 0.0
         self.paused: bool = options.get(CONF_PAUSED, False)
-        self.bluewatch_version = bluewatch_version
+        self.bluewatch_version: str | None = None
+        self.takes_names = False
+        self._learn(info or {})
         self.last_delivery: datetime | None = None
         self.status = Status()
         self._subscribers: list[Callable[[], None]] = []
+
+    @callback
+    def _learn(self, info: dict[str, Any]) -> None:
+        """What BlueWatch says about itself."""
+        self._asked = time.monotonic()
+        self.bluewatch_version = info.get("bluewatch")
+        features = info.get("features")
+        self.takes_names = isinstance(features, list) and FEATURE_NAMES in features
+
+    async def ask(self) -> bool:
+        """Whether BlueWatch takes names, as of now. Its last answer if it can't be reached."""
+        try:
+            async with asyncio.timeout(ASK_TIMEOUT):
+                self._learn(await self.client.hello())
+        except (EarError, TimeoutError) as err:
+            _LOGGER.debug("Could not ask BlueWatch what it supports: %s", err)
+        return self.takes_names
+
+    @callback
+    def _add_names(self, items: list[dict[str, Any]]) -> None:
+        """Add Home Assistant's names. "" makes BlueWatch forget one it was given."""
+        if not self.takes_names or not (self.send_names or self._named):
+            return
+        names = device_names(self.hass) if self.send_names else {}
+        for item in items:
+            if name := names.get(item["mac"]):
+                item["label"] = name[:MAX_NAME_LEN].rstrip()
+            elif item["mac"] in self._named:
+                item["label"] = ""
+
+    async def _remember(self, named: set[str]) -> None:
+        if named != self._named:
+            self._named = named
+            if self._store:
+                await self._store.async_save(sorted(named))
 
     @callback
     def subscribe(self, update: Callable[[], None]) -> Callable[[], None]:
@@ -277,10 +325,22 @@ class Relay:
 
     async def send_once(self) -> None:
         """Deliver what is new. Undelivered observations stay for next time."""
+        if (
+            self.send_names
+            and not self.takes_names
+            and time.monotonic() - self._asked > ASK_AGAIN_SECONDS
+        ):
+            self._asked = time.monotonic()
+            self._learn(await self.client.hello())
         if self.paused:
             self._drop()
         # While paused, an empty post still shows that the connection works.
-        for part in split_batch([] if self.paused else self.collect()):
+        found = [] if self.paused else self.collect()
+        items = [item for _, _, item in found]
+        self._add_names(items)
+        # Noted before sending: a delivery can arrive although its answer is lost.
+        await self._remember(self._named | {i["mac"] for i in items if i.get("label")})
+        for part in split_batch(found):
             if self.paused and part:
                 break
             accepted, skipped = await self.client.heard([item for _, _, item in part])
@@ -289,6 +349,7 @@ class Relay:
             for key, at, _ in part:
                 self._delivered[key] = at
             self.last_delivery = datetime.now(UTC)
+            await self._remember(self._named - {i["mac"] for _, _, i in part if i.get("label") == ""})
 
     def _close_reauth(self) -> None:
         """The token works again, so stop asking for a new one."""
