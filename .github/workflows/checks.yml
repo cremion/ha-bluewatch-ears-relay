@@ -1,3 +1,4 @@
+# Warnings count as errors in every job.
 name: Checks
 
 on:
@@ -18,7 +19,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python3 -I tests/test_bluewatch_ears_relay.py
+      - run: python3 -I -W error tests/test_bluewatch_ears_relay.py
 
   home-assistant:
     runs-on: ubuntu-latest
@@ -38,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
+      - run: .github/hassfest.sh
 
   hacs:
     runs-on: ubuntu-latest
