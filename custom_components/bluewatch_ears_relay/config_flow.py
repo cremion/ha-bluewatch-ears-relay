@@ -10,6 +10,7 @@ import voluptuous as vol
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -20,6 +21,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    BooleanSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -206,6 +208,15 @@ class BlueWatchEarsRelayFlow(ConfigFlow, domain=DOMAIN):
 class ChooseWhatIsSent(OptionsFlowWithReload):
     """Names for proxies and devices, and leave out proxies, devices or weak signals."""
 
+    _names_locked = False
+
+    async def _lock_names(self) -> bool:
+        """Grey out the names switch if BlueWatch can't use it. Never while it is on."""
+        entry = self.config_entry
+        if entry.options.get(CONF_DEVICE_NAMES) or entry.state is not ConfigEntryState.LOADED:
+            return False
+        return not await entry.runtime_data.ask()
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The only screen."""
         errors: dict[str, str] = {}
@@ -225,6 +236,8 @@ class ChooseWhatIsSent(OptionsFlowWithReload):
                     options[CONF_PAUSED] = True  # only the switch may resume sending
                 return self.async_create_entry(data=options)
             errors[CONF_SKIP_DEVICES] = "invalid_address"
+        if user_input is None:
+            self._names_locked = await self._lock_names()
         current = self.config_entry.options if user_input is None else user_input
 
         names = listener_names(
@@ -246,7 +259,7 @@ class ChooseWhatIsSent(OptionsFlowWithReload):
                     ): BooleanSelector(),
                     vol.Required(
                         CONF_DEVICE_NAMES, default=current.get(CONF_DEVICE_NAMES, False)
-                    ): BooleanSelector(),
+                    ): BooleanSelector(BooleanSelectorConfig(read_only=self._names_locked)),
                     vol.Optional(
                         CONF_SKIP_PROXIES, default=list(current.get(CONF_SKIP_PROXIES, []))
                     ): SelectSelector(

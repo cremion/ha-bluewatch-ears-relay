@@ -28,6 +28,7 @@ from homeassistant.helpers.storage import Store
 from .api import EarAuthError, EarClient, EarError, EarPausedError
 from .const import (
     ASK_AGAIN_SECONDS,
+    ASK_TIMEOUT,
     CONF_DEVICE_NAMES,
     CONF_MIN_RSSI,
     CONF_PAUSED,
@@ -194,6 +195,15 @@ class Relay:
         self.bluewatch_version = info.get("bluewatch")
         features = info.get("features")
         self.takes_names = isinstance(features, list) and FEATURE_NAMES in features
+
+    async def ask(self) -> bool:
+        """Whether BlueWatch takes names, as of now. Its last answer if it can't be reached."""
+        try:
+            async with asyncio.timeout(ASK_TIMEOUT):
+                self._learn(await self.client.hello())
+        except (EarError, TimeoutError) as err:
+            _LOGGER.debug("Could not ask BlueWatch what it supports: %s", err)
+        return self.takes_names
 
     @callback
     def _add_names(self, items: list[dict[str, Any]]) -> None:

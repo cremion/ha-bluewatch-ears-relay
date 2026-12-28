@@ -83,8 +83,8 @@ Assistant, such as *Kitchen*, in place of the proxy's name.
 In the same screen, **Send device names** makes BlueWatch show what a device is called in Home
 Assistant, such as *Garage temperature sensor*. It is off by default.
 
-- This needs a BlueWatch that supports it. With any other, the option does nothing. The diagnostics
-  show which one you have, under `bluewatch_takes_device_names`
+- This needs a BlueWatch that supports it. With any other, the switch is greyed out. BlueWatch is asked
+  each time you open the screen, so after updating it, open the screen again
 - It works for devices that Home Assistant has set up over Bluetooth, with an address that never
   changes. Phones and many wearables change theirs regularly
 - Devices you leave out, proxies and adapters are never named, and nothing is sent while sending is paused

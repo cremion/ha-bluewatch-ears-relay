@@ -111,7 +111,7 @@
         },
         "data_description": {
           "room_names": "BlueWatch shows the area each proxy has in Home Assistant, such as Kitchen. It treats the new names as new listeners: history stays under the old names, and calibration has to be entered again. Proxies without an area keep their name",
-          "device_names": "BlueWatch then shows what a device is called in Home Assistant, such as Garage temperature sensor. Only for devices that Home Assistant has set up over Bluetooth. This needs a BlueWatch that supports it; with any other it does nothing",
+          "device_names": "BlueWatch then shows what a device is called in Home Assistant, such as Garage temperature sensor. Only for devices that Home Assistant has set up over Bluetooth. This needs a BlueWatch that supports it. With any other, the switch is greyed out",
           "skip_proxies": "Nothing these proxies hear is sent",
           "skip_devices": "Bluetooth addresses such as AA:BB:CC:DD:EE:FF. Phones and many other devices change theirs regularly, so this only works for devices with a fixed address",
           "min_rssi": "Closer to zero is stronger: -60 is nearby, -90 is far away. Leave empty to send everything"

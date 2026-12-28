@@ -7,7 +7,7 @@ Each version's section becomes its release notes. A pull request that raises `ve
 
 **New option: send device names.** BlueWatch then shows what a device is called in Home Assistant, such as Garage temperature sensor. Click the gear of the entry to turn it on. It is off by default.
 
-- It needs a BlueWatch that supports it. With any other, the option does nothing, and everything works as before.
+- It needs a BlueWatch that supports it. With any other, the switch is greyed out, and everything works as before.
 - It works for devices that Home Assistant has set up over Bluetooth, with an address that never changes.
 - Turn it off and BlueWatch forgets each name the next time it hears that device.
 

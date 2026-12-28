@@ -14,6 +14,7 @@ CONF_ROOM_NAMES = "room_names"
 CONF_DEVICE_NAMES = "device_names"
 FEATURE_NAMES = "label"         # what such a BlueWatch lists under "features" in hello
 ASK_AGAIN_SECONDS = 300         # it may have been updated since
+ASK_TIMEOUT = 5                 # someone is waiting for the options screen
 
 # Set by the switch, not on the options screen.
 CONF_PAUSED = "paused"

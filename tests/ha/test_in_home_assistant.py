@@ -462,6 +462,66 @@ async def test_device_names(hass, bluewatch, hass_storage, features):
     assert key not in hass_storage
 
 
+async def test_names_switch_is_greyed_out(hass, bluewatch):
+    """Only while BlueWatch can't use it, and never when it is on."""
+    entry = add_entry(hass, bluewatch, "bwear_a")
+
+    async def open_screen():
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        locked = {
+            key.schema for key, selector in form["data_schema"].schema.items()
+            if selector.config.get("read_only")
+        }
+        assert locked <= {"device_names"}
+        return form["flow_id"], bool(locked)
+
+    async def submit_screen(flow_id, choice):
+        first = entry.runtime_data
+        await hass.config_entries.options.async_configure(flow_id, choice)
+        await until(lambda: entry.state is ConfigEntryState.LOADED and entry.runtime_data is not first)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    flow_id, locked = await open_screen()
+    assert locked
+    # Home Assistant leaves a greyed-out field out of what it submits.
+    await submit_screen(flow_id, {"room_names": True})
+    assert entry.options["room_names"] and entry.options["device_names"] is False
+
+    bluewatch.features = ["label"]      # updated while Home Assistant kept running
+    flow_id, locked = await open_screen()
+    assert not locked
+    bluewatch.status = 500              # can't be asked: the last answer counts
+    assert not (await open_screen())[1]
+    bluewatch.status = None
+
+    await submit_screen(flow_id, {"device_names": True})
+    bluewatch.features = None           # back to an older version: it can still be turned off
+    flow_id, locked = await open_screen()
+    assert not locked
+    await submit_screen(flow_id, {"device_names": False})
+    assert (await open_screen())[1]
+
+    # Not connected: nobody knows, so nothing is greyed out.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not (await open_screen())[1]
+
+
+async def test_options_screen_does_not_wait_long(hass, bluewatch):
+    entry = add_entry(hass, bluewatch, "bwear_a")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    async def never():
+        await asyncio.sleep(60)
+
+    with (
+        patch.object(entry.runtime_data.client, "hello", never),
+        patch.object(relay, "ASK_TIMEOUT", 0.01),
+    ):
+        async with asyncio.timeout(2):
+            form = await hass.config_entries.options.async_init(entry.entry_id)
+    assert form["type"] == "form"
+
+
 def add_proxy(hass, source, name):
     """What Home Assistant remembers of a proxy, also while it is offline."""
     entry = MockConfigEntry(domain="bluetooth", unique_id=source)
