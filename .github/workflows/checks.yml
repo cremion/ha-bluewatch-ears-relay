@@ -1,3 +1,4 @@
+# Warnings count as errors in every job.
 name: Checks
 
 on:
@@ -18,7 +19,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python3 -I tests/test_bluewatch_ears_relay.py
+      - run: python3 -I -W error tests/test_bluewatch_ears_relay.py
 
   home-assistant:
     runs-on: ubuntu-latest
@@ -38,39 +39,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
+      - run: .github/hassfest.sh
 
   hacs:
     runs-on: ubuntu-latest
-    env:
-      # The checker reads the files from GitHub, by branch name unless told otherwise. Right
-      # after a push that can fail, and it then calls hacs.json invalid. A commit never changes.
-      REPOSITORY_REF: ${{ github.event.pull_request.head.sha || github.sha }}
-      FROM: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+    timeout-minutes: 20
     steps:
-      - name: Wait until GitHub serves the files of this commit
-        run: |
-          url="https://raw.githubusercontent.com/$FROM/$REPOSITORY_REF/hacs.json"
-          for try in $(seq 1 30); do
-            status=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$url" || true)
-            echo "try $try: HTTP $status"
-            [ "$status" = 200 ] && exit 0
-            sleep 10
-          done
-          echo "::error::GitHub does not serve $url. hacs.json itself may be fine: run this again later."
-          exit 1
-      # Its other downloads can fail too, so a first failure is tried once more. Only the second
-      # try counts.
-      - id: first
-        continue-on-error: true
-        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          category: integration
-          comment: "false"
-      - if: steps.first.outcome == 'failure'
-        run: sleep 60
-      - if: steps.first.outcome == 'failure'
-        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa
-        with:
-          category: integration
-          comment: "false"
+          persist-credentials: false
+      - run: .github/hacs_check.sh
+        env:
+          INPUT_GITHUB_TOKEN: ${{ github.token }}
+          # The exact commit, not the branch by name
+          REPOSITORY_REF: ${{ github.event.pull_request.head.sha || github.sha }}

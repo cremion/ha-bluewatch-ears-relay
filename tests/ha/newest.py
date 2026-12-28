@@ -17,6 +17,7 @@ import logging
 import shutil
 import sys
 import tempfile
+import warnings
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -49,6 +50,9 @@ from homeassistant.helpers import (
     issue_registry,
     label_registry,
 )
+
+# A warning about the relay's own code is a failure. Home Assistant's own are not ours to fix.
+warnings.filterwarnings("error", module=r"custom_components\.bluewatch_ears_relay")
 
 failures = 0
 

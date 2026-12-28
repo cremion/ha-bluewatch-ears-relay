@@ -1,6 +1,7 @@
 {
   "domain": "bluewatch_ears_relay",
   "name": "BlueWatch Ears Relay (unofficial)",
+  "categories": ["computers_network.monitoring"],
   "codeowners": ["@cremion"],
   "config_flow": true,
   "dependencies": ["bluetooth"],
