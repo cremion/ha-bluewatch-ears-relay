@@ -173,6 +173,17 @@ async def scenario(hass, url, bluewatch):
         check("a proxy's name is found", list(names) == [source], str(names))
         check("a proxy's area is found", found == {source: "Kitchen"}, str(found))
 
+        address = "C0:DE:00:00:00:01"
+        sensor = registry.async_get_or_create(
+            config_entry_id=entry.entry_id, name="Meter 0001", identifiers={(DOMAIN, "sensor")},
+            connections={(device_registry.CONNECTION_BLUETOOTH, address)},
+        )
+        name = rooms.device_names(hass).get(address)
+        check("a device's default name is found", name == "Meter 0001", str(name))
+        registry.async_update_device(sensor.id, name_by_user="Garage sensor")
+        name = rooms.device_names(hass).get(address)
+        check("the name the user typed wins", name == "Garage sensor", str(name))
+
         def connection():
             return [s.state for s in hass.states.async_all("binary_sensor")]
 

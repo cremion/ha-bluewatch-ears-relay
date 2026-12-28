@@ -56,18 +56,21 @@ def proxy_areas(hass: HomeAssistant) -> dict[str, str]:
 def device_names(hass: HomeAssistant) -> dict[str, str]:
     """Bluetooth address -> name in Home Assistant, for everything but proxies and adapters."""
     proxies = {source for source, _, _ in _scanners(hass)}
+    registry = dr.async_get(hass)
     found: dict[str, str] = {}
-    for device in dr.async_get(hass).devices.values():
-        name = " ".join((device.name_by_user or device.name or "").split())
-        if not name:
-            continue
-        for kind, address in device.connections:
-            address = address.upper()
-            if kind != dr.CONNECTION_BLUETOOTH or address in proxies:
+    # By entry: Home Assistant 2026.12 warns about looping over registry.devices.values().
+    for entry in hass.config_entries.async_entries():
+        for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+            name = " ".join((device.name_by_user or device.name or "").split())
+            if not name:
                 continue
-            if name.replace("-", ":").upper() == address:
-                continue  # its address is no name
-            # Should two devices share an address, a name the user typed wins.
-            if device.name_by_user or address not in found:
-                found[address] = name
+            for kind, address in device.connections:
+                address = address.upper()
+                if kind != dr.CONNECTION_BLUETOOTH or address in proxies:
+                    continue
+                if name.replace("-", ":").upper() == address:
+                    continue  # its address is no name
+                # Should two devices share an address, a name the user typed wins.
+                if device.name_by_user or address not in found:
+                    found[address] = name
     return found
